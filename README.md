@@ -73,3 +73,8 @@ so disable one of them.
 ## Development
 
 `uv sync` creates `.venv` from `uv.lock`. `uv run python -m pytest` runs the tests, and `uv run basedpyright` the type check. Both run in CI on every pull request. How the tests work and how to add one: [tests/README.md](tests/README.md).
+Acknowledgements
+
+## Acknowledgement 
+
+The implementation of this project was based on [vscode-hol-light](https://github.com/hol-light-family/vscode-hol-light)
