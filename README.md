@@ -73,8 +73,7 @@ so disable one of them.
 ## Development
 
 `uv sync` creates `.venv` from `uv.lock`. `uv run python -m pytest` runs the tests, and `uv run basedpyright` the type check. Both run in CI on every pull request. How the tests work and how to add one: [tests/README.md](tests/README.md).
-Acknowledgements
 
-## Acknowledgement 
+## Acknowledgement
 
-The implementation of this project was based on [vscode-hol-light](https://github.com/hol-light-family/vscode-hol-light)
+This project is a language server version of [vscode-hol-light](https://github.com/hol-light-family/vscode-hol-light), built from its commit `c5f0189`. The parser comes from its `src/parser.ts`, the index and lookups from `src/database.ts`, and the settings from `src/config.ts`. It keeps only static lookup: hover, Go to Definition and completion, plus document and workspace symbols, which vscode-hol-light lacks. It leaves out the REPL, goal view, tactic commands, search, notebooks, Help-file hovers and syntax highlighting of vscode-hol-light. Its parser also reads some definitions vscode-hol-light misses, such as `let th = time prove(...)`.
