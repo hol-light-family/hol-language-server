@@ -11,6 +11,7 @@ from hol_language_server_core.text import Range
 
 _EXPECT_RE = re.compile(r"\(\* expect( module)?: (.*?) \*\)")
 _ITEM_RE = re.compile(r"([^\s:@]+)(?::(\w+))?(?:@(\d+):(\d+)-(\d+):(\d+))?$")
+_STATEMENT_RE = re.compile(r"\(\* expect (open|include|load): (.*?) \*\)")
 
 
 @dataclass
@@ -38,6 +39,14 @@ def read_expectations(text: str) -> tuple[list[Expected], list[Expected]]:
             expected = Expected(name, DefinitionType[kind or "other"], source, comment.start())
             (modules if comment.group(1) else definitions).append(expected)
     return definitions, modules
+
+
+def read_statements(text: str) -> dict[str, list[str]]:
+    """The expected opens, includes and loads, by kind, in the order they are written."""
+    statements: dict[str, list[str]] = {"open": [], "include": [], "load": []}
+    for comment in _STATEMENT_RE.finditer(text):
+        statements[comment.group(1)].extend(comment.group(2).split())
+    return statements
 
 
 def _editor_range(source_range: Range) -> tuple[int, int, int, int]:

@@ -1,0 +1,54 @@
+"""The parser against the syntax of the OCaml 5.5 manual and of HOL Light:
+the cases in `cases/`, their expected results checked by OCaml's own parser."""
+
+import pytest
+from ocaml_oracle import OcamlUnavailable, Reading, ocaml_command, read_with_ocaml, read_with_parser
+from syntax_cases import Case, read_categories, read_cases
+
+from hol_language_server_core.parser import DefinitionType
+
+CASES = read_cases()
+
+
+def case_param(case: Case) -> object:
+    marks = [] if case.known is None else [pytest.mark.xfail(strict=True, reason=case.known)]
+    return pytest.param(case, id=case.name, marks=marks)
+
+
+@pytest.mark.parametrize("case", [case_param(case) for case in CASES])
+def test_parser_finds_what_the_case_expects(case: Case):
+    result, reading = read_with_parser(case.text, f"/{case.file}")
+    kinds = [DefinitionType(d.def_type) for d in result.definitions]
+    assert (reading.items, kinds, reading.errors) == (case.expected_items(), case.expected_kinds(), [])
+
+
+@pytest.fixture(scope="module")
+def ocaml_readings(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Reading]:
+    try:
+        command = ocaml_command()
+    except OcamlUnavailable as error:
+        pytest.skip(str(error))
+    directory = tmp_path_factory.mktemp("cases")
+    paths: dict[str, str] = {}
+    for case in CASES:
+        if not case.hol:
+            path = directory / f"{case.name}.ml"
+            path.write_text(case.text, encoding="utf-8", newline="")
+            paths[str(path)] = case.name
+    return {paths[path]: reading for path, reading in read_with_ocaml(command, list(paths)).items()}
+
+
+@pytest.mark.parametrize("case", [pytest.param(case, id=case.name) for case in CASES if not case.hol])
+def test_ocaml_reads_what_the_case_expects(case: Case, ocaml_readings: dict[str, Reading]):
+    reading = ocaml_readings[case.name]
+    assert (reading.items, reading.errors) == (case.expected_items(), [])
+
+
+def test_every_category_has_a_case():
+    categories = read_categories()
+    assert len(categories) == len(set(categories))
+    names = [case.name for case in CASES]
+    assert len(names) == len(set(names))
+    covered = {category for case in CASES for category in case.categories}
+    assert sorted(set(categories) - covered) == []
+    assert sorted(covered - set(categories)) == []

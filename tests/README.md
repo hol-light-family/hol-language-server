@@ -18,6 +18,19 @@ then dies without its dependencies.)
     - `test_settings.py`: settings from flags and editor options.
 - `test_lsp_server.py`: starts `lsp_server.py` and talks to it over stdio as
   an editor would, end to end.
+- `syntax/`: the parser against the syntax of OCaml and HOL Light (below,
+  "Syntax cases").
+    - `test_syntax.py`: runs the cases.
+    - `cases/`: the cases, one file per part of the manual, and
+      `categories.txt`, the manual's productions they cover.
+    - `syntax_cases.py`: reads the cases.
+    - `ocaml_oracle.ml`: prints what OCaml's own parser reads in a file.
+    - `ocaml_oracle.py`: runs it, and reads the same from this parser.
+    - `stress_corpora.py`: an optional command, not a test. It compares the
+      parser with OCaml over the OCaml compiler and ocamlformat at pinned
+      commits, or any directory, and reads Flyspeck and local HOL Light and
+      s2n-bignum checkouts for crashes, warnings and times. Its options are
+      in its docstring.
 - `hol_server_paths.py`: paths to the example files, and a service over them, shared by the tests.
 - `expectations.py`: reads and checks the `expect` comments of an example
   file (below).
@@ -70,6 +83,45 @@ module M = struct let inner = 1;; end;;
 - After an item not ended by `;;`, the comment becomes part of that item's
   source, up to the next item. Write its `@start-end` there, or put the
   comment after the next item that ends with `;;`.
+
+## Syntax cases
+
+`syntax/cases/` holds one case per form of an OCaml implementation file in
+the OCaml 5.5 manual, plus HOL Light's own forms. `categories.txt` lists the
+manual's productions, and each one must have a case.
+
+```ocaml
+(* case: let.rec *)
+let rec f x = g x and g x = f x
+(* expect: f g *)
+
+(* case: open.path *)
+(* known: an `open` not ended by `;;` hides the `open` on the next line *)
+open List
+open Stdlib.Printf
+let x = 1
+(* expect: x *)
+(* expect open: List Stdlib.Printf *)
+```
+
+- `(* case: NAME [CATEGORY...] [+hol] [+crlf] *)` starts a case, which runs
+  to the next one. `NAME` and the other categories are names from
+  `categories.txt`.
+  - `+hol`: HOL Light, not OCaml, so OCaml is not asked about it.
+  - `+crlf`: the case is read with CRLF line ends.
+- The `expect` comments of the case list everything the parser must find
+  in it, as in an example file (above). Three more kinds list the rest:
+  `(* expect open: ... *)`, `(* expect include: ... *)`, and
+  `(* expect load: ... *)` for `needs`, `loads` and `loadt`.
+- `(* known: why *)` marks a case the parser fails. The test then expects
+  the failure, so a fix shows up as a failing test.
+- Each case is parsed alone, and must produce no parser warning.
+- With OCaml 5.5 or later on PATH, with compiler-libs, OCaml checks every
+  case not marked `+hol`. It must accept the case and read exactly what its
+  `expect` comments say. Without it, those checks are skipped with the
+  reason.
+- `known` and `expect` comments must not hold a double quote or a comment
+  delimiter: OCaml reads strings inside comments.
 
 ## Looked-up names in the example file
 
