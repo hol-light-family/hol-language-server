@@ -20,23 +20,56 @@ def end_position(line_starts: list[int], end: int) -> Position:
     return Position(line, end - line_starts[line])
 
 
+# What a comment holds that OCaml lexes: nested comments, strings, quoted
+# strings and character literals. A `*)` inside the last three does not end it.
+_COMMENT_PART_RE = re.compile(r"\(\*|\*\)|\"|" + QUOTED_STRING_OPEN + "|" + CHAR_LITERAL)
+_STRING_PART_RE = re.compile(r'"|\\[\s\S]')
+_QUOTED_STRING_RE = re.compile(QUOTED_STRING)
+
+
+def string_end(text: str, pos: int, limit: int) -> tuple[int, bool]:
+    """End offset of the string starting at pos (at `"`) and whether it closes before limit."""
+    p = pos + 1
+    while (m := _STRING_PART_RE.search(text, p, limit)) is not None:
+        if m.group(0) == '"':
+            return m.end(), True
+        p = m.end()
+    return limit, False
+
+
+def comment_end(text: str, pos: int) -> tuple[int, bool]:
+    """End offset of the comment starting at pos (at `(*`) and whether it is closed."""
+    level = 0
+    p = pos
+    while (m := _COMMENT_PART_RE.search(text, p)) is not None:
+        part = m.group(0)
+        p = m.end()
+        if part == "(*":
+            level += 1
+        elif part == "*)":
+            level -= 1
+            if level == 0:
+                return p, True
+        elif part == '"' or part[0] == "{":
+            # Only a string closed on its own line counts. OCaml rejects an
+            # unclosed one, but a file being edited often has one, and it
+            # would hide the rest of the file.
+            line_end = text.find("\n", m.start())
+            line_end = len(text) if line_end < 0 else line_end
+            if part == '"':
+                end, closed = string_end(text, m.start(), line_end)
+            else:
+                quoted = _QUOTED_STRING_RE.match(text, m.start(), line_end)
+                assert quoted is not None, "matched at the opening of a quoted string"
+                end, closed = quoted.end(), quoted.group("quote_close") is not None
+            if closed:
+                p = end
+    return len(text), False
+
+
 def skip_comments(text: str, pos: int) -> int:
     """End offset of the comment starting at pos. Assumes pos is at `(*`."""
-    n = len(text)
-    level = 1
-    i = pos + 1
-    while i < n:
-        i = text.find("*", i + 1)
-        if i < 0:
-            return n
-        if text[i - 1] == "(":
-            level += 1
-        elif i + 1 < n and text[i + 1] == ")":
-            level -= 1
-            if level <= 0:
-                return i + 2
-            i += 1
-    return n
+    return comment_end(text, pos)[0]
 
 
 class TokenType(IntEnum):
@@ -58,11 +91,11 @@ _TOKEN_RE = re.compile(
     + r"|\[\|?|\|\]"
     + r"|[-+*/#><=!?~%&$^@:.|]+"
     + r"|;+"
-    + r"|[_a-zA-Z][\w'.]*"
+    # A raw identifier, such as `\#match`.
+    + r"|\\#[a-z_][\w']*"
+    + r"|[^\W\d][\w'.]*"
     + r"|\d[\w'.]*"
 )
-
-_QUOTED_STRING_RE = re.compile(QUOTED_STRING)
 
 _OPERATOR_CHARS = set("-+*/#><=!?~%&$^@:.|")
 
@@ -90,6 +123,11 @@ class Token:
 
     def get_value(self, text: str) -> str:
         return self.value if self.value is not None else text[self.start_pos:self.end_pos]
+
+    def get_name(self, text: str) -> str:
+        """The value as a name: a raw identifier such as `\\#match` without its `\\#`."""
+        value = self.get_value(text)
+        return value[2:] if value.startswith("\\#") else value
 
     def get_start_position(self, line_starts: list[int]) -> Position:
         if self._start_position is None:
@@ -162,9 +200,12 @@ class Lexer:
         if tok == "`":
             return self._parse_term(m.start())
         self.pos = m.end()
+        if tok.startswith("\\#"):
+            # Its value keeps the `\#`, so it never equals a keyword.
+            return Token(TokenType.identifier, m.start(), self.pos, tok)
         if tok.startswith(";;"):
             kind = TokenType.statement_separator
-        elif tok[0] == "_" or "a" <= tok[0] <= "z" or "A" <= tok[0] <= "Z":
+        elif tok[0] == "_" or tok[0].isalpha():
             kind = TokenType.identifier
         elif tok != "|]" and tok[0] in _OPERATOR_CHARS:
             kind = TokenType.operator
@@ -173,38 +214,12 @@ class Lexer:
         return Token(kind, m.start(), self.pos, tok)
 
     def _parse_comment(self, pos: int) -> Token:
-        pattern = re.compile(r"\(\*|\*\)")
-        p = pos + 2
-        level = 1
-        while True:
-            m = pattern.search(self.text, p)
-            if m is None:
-                break
-            if m.group(0) == "(*":
-                level += 1
-            elif level - 1 <= 0:
-                level = 0
-                self.pos = m.end()
-                return Token(TokenType.comment, pos, self.pos)
-            else:
-                level -= 1
-            p = m.end()
-        self.pos = len(self.text)
-        return Token(TokenType.comment, pos, self.pos, closed=False)
+        self.pos, closed = comment_end(self.text, pos)
+        return Token(TokenType.comment, pos, self.pos, closed=closed)
 
     def _parse_string(self, pos: int) -> Token:
-        pattern = re.compile(r'"|\\.')
-        p = pos + 1
-        while True:
-            m = pattern.search(self.text, p)
-            if m is None:
-                break
-            if m.group(0) == '"':
-                self.pos = m.end()
-                return Token(TokenType.string, pos, self.pos)
-            p = m.end()
-        self.pos = len(self.text)
-        return Token(TokenType.string, pos, self.pos, closed=False)
+        self.pos, closed = string_end(self.text, pos, len(self.text))
+        return Token(TokenType.string, pos, self.pos, closed=closed)
 
     def _parse_quoted_string(self, pos: int) -> Token:
         m = _QUOTED_STRING_RE.match(self.text, pos)
