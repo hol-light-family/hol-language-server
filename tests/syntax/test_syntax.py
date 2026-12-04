@@ -18,7 +18,8 @@ def case_param(case: Case) -> object:
 @pytest.mark.parametrize("case", [case_param(case) for case in CASES])
 def test_parser_finds_what_the_case_expects(case: Case):
     result, reading = read_with_parser(case.text, f"/{case.file}")
-    kinds = [DefinitionType(d.def_type) for d in result.definitions]
+    # In source order, as `read_with_parser` lists the names.
+    kinds = [DefinitionType(d.def_type) for d in sorted(result.definitions, key=lambda d: d.offset)]
     assert (reading.items, kinds, reading.errors) == (case.expected_items(), case.expected_kinds(), [])
 
 
