@@ -107,6 +107,8 @@ let x = 1
 - `(* case: NAME [CATEGORY...] [+hol] [+crlf] *)` starts a case, which runs
   to the next one. `NAME` and the other categories are names from
   `categories.txt`.
+  - It stands alone on its line. Anything else that starts like it, such
+    as an indented header, is an error.
   - `+hol`: HOL Light, not OCaml, so OCaml is not asked about it.
   - `+crlf`: the case is read with CRLF line ends.
 - The `expect` comments of the case list everything the parser must find

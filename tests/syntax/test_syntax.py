@@ -3,7 +3,7 @@ the cases in `cases/`, their expected results checked by OCaml's own parser."""
 
 import pytest
 from ocaml_oracle import OcamlUnavailable, Reading, ocaml_command, read_with_ocaml, read_with_parser
-from syntax_cases import Case, read_categories, read_cases
+from syntax_cases import Case, read_categories, read_cases, split_cases
 
 from hol_language_server_core.parser import DefinitionType
 
@@ -53,3 +53,10 @@ def test_every_category_has_a_case():
     covered = {category for case in CASES for category in case.categories}
     assert sorted(set(categories) - covered) == []
     assert sorted(covered - set(categories)) == []
+
+
+@pytest.mark.parametrize("header", ["(* case: b *) ", "  (* case: b *)", "(*case: b *)", "(* Case: b *)"])
+def test_a_malformed_case_header_is_an_error(header: str):
+    text = f"(* case: a *)\nlet x = 1\n{header}\nlet y = 2\n"
+    with pytest.raises(ValueError, match=r"^f\.ml:3: malformed case comment"):
+        split_cases("f.ml", text)

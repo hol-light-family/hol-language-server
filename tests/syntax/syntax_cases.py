@@ -11,6 +11,8 @@ from hol_language_server_core.parser import DefinitionType
 CASES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cases")
 
 _CASE_RE = re.compile(r"^\(\* case: (.*?) \*\)\n", re.M)
+# Anything that looks like a case header, so a mistyped one is an error instead of joining the case above.
+_LOOSE_CASE_RE = re.compile(r"\(\*\s*case\s*:", re.I)
 _KNOWN_RE = re.compile(r"\(\* known: (.*?) \*\)", re.S)
 _FLAGS = {"+hol", "+crlf"}
 
@@ -44,24 +46,35 @@ def read_cases() -> list[Case]:
     cases: list[Case] = []
     for file in sorted(name for name in os.listdir(CASES) if name.endswith(".ml")):
         with open(os.path.join(CASES, file), encoding="utf-8") as handle:
-            text = handle.read()
-        headers = list(_CASE_RE.finditer(text))
-        if not headers:
-            raise ValueError(f"{file}: no case comments")
-        for index, header in enumerate(headers):
-            end = headers[index + 1].start() if index + 1 < len(headers) else len(text)
-            words = header.group(1).split()
-            flags = {word for word in words if word.startswith("+")}
-            if flags - _FLAGS:
-                raise ValueError(f"{file}: unknown flags {sorted(flags - _FLAGS)}")
-            categories = [word for word in words if not word.startswith("+")]
-            body = text[header.start():end].rstrip("\n") + "\n"
-            known = _KNOWN_RE.search(body)
-            cases.append(Case(
-                categories[0], categories, file, text.count("\n", 0, header.start()) + 1,
-                "+hol" in flags, None if known is None else " ".join(known.group(1).split()),
-                body.replace("\n", "\r\n") if "+crlf" in flags else body,
-            ))
+            cases.extend(split_cases(file, handle.read()))
+    return cases
+
+
+def split_cases(file: str, text: str) -> list[Case]:
+    """The cases of `text`, the contents of the case file `file`."""
+    headers = list(_CASE_RE.finditer(text))
+    if not headers:
+        raise ValueError(f"{file}: no case comments")
+    starts = {header.start() for header in headers}
+    for loose in _LOOSE_CASE_RE.finditer(text):
+        if loose.start() not in starts:
+            line = text.count("\n", 0, loose.start()) + 1
+            raise ValueError(f"{file}:{line}: malformed case comment; it must be `(* case: NAME... *)`, alone on its line")
+    cases: list[Case] = []
+    for index, header in enumerate(headers):
+        end = headers[index + 1].start() if index + 1 < len(headers) else len(text)
+        words = header.group(1).split()
+        flags = {word for word in words if word.startswith("+")}
+        if flags - _FLAGS:
+            raise ValueError(f"{file}: unknown flags {sorted(flags - _FLAGS)}")
+        categories = [word for word in words if not word.startswith("+")]
+        body = text[header.start():end].rstrip("\n") + "\n"
+        known = _KNOWN_RE.search(body)
+        cases.append(Case(
+            categories[0], categories, file, text.count("\n", 0, header.start()) + 1,
+            "+hol" in flags, None if known is None else " ".join(known.group(1).split()),
+            body.replace("\n", "\r\n") if "+crlf" in flags else body,
+        ))
     return cases
 
 
