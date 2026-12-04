@@ -42,15 +42,15 @@ ignore = ["I001"]
 
 [tool.pytest.ini_options]
 # The repository root on the path, so `hol_language_server_core` imports;
-# tests/ for the fixture paths.
-pythonpath = [".", "tests"]
+# tests/ for the fixture paths; tests/syntax for the syntax case helpers.
+pythonpath = [".", "tests", "tests/syntax"]
 testpaths = ["tests"]
 
 [tool.pyright]
 include = ["."]
 exclude = ["**/.*", "**/__pycache__", "_work"]
 # The same paths as [tool.pytest.ini_options].
-extraPaths = [".", "tests"]
+extraPaths = [".", "tests", "tests/syntax"]
 typeCheckingMode = "standard"
 reportUnusedCallResult = "none"
 # Every parameter and return carries a type.

@@ -1,0 +1,297 @@
+Syntax categories of an OCaml implementation file, from the OCaml 5.5 manual
+(https://ocaml.org/manual/5.5/language.html and the extension pages of
+https://ocaml.org/manual/5.5/extn.html), one per line as `- NAME: production`.
+Read on 2026-11-25. Every category has at least one case in
+tests/syntax/cases/*.ml, and every case names categories from this list
+(tests/syntax/test_syntax.py).
+
+Interface files (.mli: unit-interface) are not covered: the parser reads
+implementation files only. Inside a signature, each specification is covered
+as part of a module type.
+
+Not indexed by design: names bound by `type`, `exception`, `external`,
+`class`, `class type` and `module type`. Their cases check that the parser
+finds the item after them.
+
+# lex.html: lexical conventions
+- lex.blank.crlf: blanks: carriage return and line feed
+- lex.blank.tab: blanks: horizontal tab
+- lex.comment.nested: comments: (* ... *), nested
+- lex.comment.doc: comments: (** ... *)
+- lex.comment.string: comments: a string literal inside is lexed
+- lex.comment.quoted-string: comments: a quoted string inside is lexed
+- lex.comment.char: comments: a character literal inside is lexed
+- lex.comment.unclosed-in-string: string-literal holding (*
+- lex.ident.underscore-prime-digit: ident ::= (letter | _) { letter | 0…9 | _ | ' }
+- lex.ident.latin1: lowercase-letter ::= a…z | U+00DF…U+00F6 | ...
+- lex.ident.raw: lowercase-ident ::= \# lowercase-ident (raw identifier)
+- lex.ident.keyword-prime: an identifier made of a keyword and '
+- lex.ident.keyword-inside: an identifier holding a keyword
+- lex.int: integer-literal (decimal, 0x, 0o, 0b, _), int32-literal, int64-literal, nativeint-literal
+- lex.float: float-literal (decimal, exponent, hexadecimal, _)
+- lex.char: char-literal ::= ' regular-char ' | ' escape-sequence '
+- lex.char.quotes: char-literal holding " ` or (
+- lex.char.typevar: ' ident in a type, not a character literal
+- lex.string.escapes: string-character: escape-sequence | \u{...} | \ newline
+- lex.string.code-inside: string-literal holding ;; and (*
+- lex.string.multiline: string-literal holding newline
+- lex.string.quoted: string-literal ::= {| ... |}
+- lex.string.quoted-id: string-literal ::= {quoted-string-id| ... |quoted-string-id}
+- lex.operator.infix: infix-symbol ::= (core-operator-char | % | <) { operator-char }
+- lex.operator.prefix: prefix-symbol ::= ! { operator-char } | (? | ~) { operator-char }+
+- lex.operator.star: infix-symbol starting with * (written ( * ))
+- lex.operator.keyword: infix-op ::= mod | land | lor | lxor | lsl | lsr | asr | or
+- lex.operator.hash: infix-symbol ::= # { operator-char }+
+- lex.linenum: linenum-directive ::= # { 0…9 }+ " { string-character } "
+
+# names.html: names
+- names.value-path: value-path ::= [ module-path . ] value-name
+- names.extended-module-path: extended-module-path ::= extended-module-name { . extended-module-name }
+
+# types.html: type expressions
+- types.var: typexpr ::= ' ident
+- types.any: typexpr ::= _
+- types.paren: typexpr ::= ( typexpr )
+- types.arrow: typexpr ::= typexpr -> typexpr
+- types.arrow-labeled: typexpr ::= [?]label-name: typexpr -> typexpr
+- types.tuple: typexpr ::= typexpr { * typexpr }+
+- types.constr-app: typexpr ::= typexpr typeconstr | ( typexpr { , typexpr } ) typeconstr
+- types.extended-path: typeconstr ::= extended-module-path . typeconstr-name
+- types.alias: typexpr ::= typexpr as ' ident
+- types.poly-variant: polymorphic-variant-type ::= [ ... ] | [> ... ] | [< ... > ... ]
+- types.object: typexpr ::= < method-type { ; method-type } [; ..] >
+- types.class: typexpr ::= # classtype-path
+- types.poly: poly-typexpr ::= { ' ident }+ . typexpr
+- types.locally-abstract: let-binding ::= value-name : type { typeconstr-name }+ . typexpr = expr (locallyabstract.html)
+- types.package: typexpr ::= ( module package-type ) (firstclassmodules.html)
+
+# patterns.html: patterns
+- patterns.var: pattern ::= value-name
+- patterns.any: pattern ::= _
+- patterns.unit: constant ::= ()
+- patterns.constant: pattern ::= constant
+- patterns.char-range: pattern ::= char-literal .. char-literal
+- patterns.alias: pattern ::= pattern as value-name
+- patterns.paren: pattern ::= ( pattern )
+- patterns.constraint: pattern ::= ( pattern : typexpr )
+- patterns.or: pattern ::= pattern | pattern
+- patterns.constructor: pattern ::= constr pattern
+- patterns.constructor-qualified: constr ::= module-path . constr-name
+- patterns.constructor-tuple: pattern ::= constr ( pattern , pattern )
+- patterns.constructor-type: pattern ::= constr ( type { typeconstr-name }+ ) ( pattern ) (gadts.html)
+- patterns.tag: pattern ::= `tag-name pattern
+- patterns.typeconstr: pattern ::= #typeconstr
+- patterns.tuple: pattern ::= pattern { , pattern }+
+- patterns.record: pattern ::= { field [= pattern] { ; field [= pattern] } }
+- patterns.record-wildcard: pattern ::= { field ... ; _ }
+- patterns.record-typed: pattern ::= { field : typexpr ... }
+- patterns.record-qualified: field ::= module-path . field-name
+- patterns.list: pattern ::= [ pattern { ; pattern } ]
+- patterns.list-trailing: pattern ::= [ pattern ; ]
+- patterns.cons: pattern ::= pattern :: pattern
+- patterns.array: pattern ::= [| pattern { ; pattern } [;] |]
+- patterns.lazy: pattern ::= lazy pattern
+- patterns.exception: pattern ::= exception pattern
+- patterns.local-open: pattern ::= module-path .( pattern )
+- patterns.local-open-list: pattern ::= module-path .[ pattern ]
+- patterns.module: pattern ::= ( module module-name : package-type ) (firstclassmodules.html)
+- patterns.effect: pattern ::= effect pattern , value-name (effects.html)
+- patterns.labeled-tuple: pattern ::= ~label-name , ~label-name (labeledtuples.html)
+
+# expr.html: let-binding and parameter
+- let.rec: definition ::= let rec let-binding { and let-binding }
+- let.and: definition ::= let let-binding and let-binding
+- let.params: let-binding ::= value-name { parameter } = expr
+- let.return-type: let-binding ::= value-name { parameter } : typexpr = expr
+- let.coercion: let-binding ::= value-name { parameter } :> typexpr = expr
+- let.return-type-coercion: let-binding ::= value-name { parameter } : typexpr :> typexpr = expr
+- let.poly: let-binding ::= value-name : poly-typexpr = expr
+- parameter.unit: parameter ::= pattern, with pattern ()
+- parameter.label: parameter ::= ~ label-name
+- parameter.label-paren: parameter ::= ~ ( label-name )
+- parameter.label-typed: parameter ::= ~ ( label-name : typexpr )
+- parameter.label-pattern: parameter ::= ~ label-name : pattern
+- parameter.optional: parameter ::= ? label-name
+- parameter.optional-default: parameter ::= ? ( label-name = expr )
+- parameter.optional-typed-default: parameter ::= ? ( label-name : typexpr = expr )
+- parameter.optional-pattern: parameter ::= ? label-name : pattern
+- parameter.optional-pattern-default: parameter ::= ? label-name : ( pattern = expr )
+- parameter.locally-abstract: parameter ::= ( type typeconstr-name ) (locallyabstract.html)
+- parameter.locally-abstract-many: parameter ::= ( type { typeconstr-name }+ ) (locallyabstract.html)
+- parameter.module: parameter ::= ( module module-name : package-type with ... ) (firstclassmodules.html)
+
+# expr.html: expressions, as far as they hide or end items
+- expr.constant: expr ::= constant
+- expr.paren: expr ::= ( expr )
+- expr.tuple: expr ::= expr { , expr }+
+- expr.constructor: expr ::= constr expr
+- expr.tag: expr ::= `tag-name expr
+- expr.cons: expr ::= expr :: expr
+- expr.list: expr ::= [ expr { ; expr } ]
+- expr.array: expr ::= [| expr { ; expr } |]
+- expr.prefix: expr ::= prefix-symbol expr | - expr | -. expr
+- expr.infix: expr ::= expr infix-op expr
+- expr.field: expr ::= expr . field
+- expr.field-assign: expr ::= expr . field <- expr | expr .( expr ) <- expr | expr .[ expr ]
+- expr.record: expr ::= { field = expr ... } | { expr with field = expr ... }
+- expr.begin-end: expr ::= begin expr end
+- expr.coerce: expr ::= ( expr : typexpr :> typexpr )
+- expr.if: expr ::= if expr then expr else expr
+- expr.while: expr ::= while expr do expr done
+- expr.for: expr ::= for value-name = expr to expr do expr done
+- expr.sequence: expr ::= expr ; expr
+- expr.match: expr ::= match expr with pattern-matching
+- expr.function: expr ::= function pattern-matching
+- expr.fun: expr ::= fun { parameter }+ -> expr
+- expr.try: expr ::= try expr with pattern-matching
+- expr.let-in: expr ::= let let-binding in expr
+- expr.let-in-and: expr ::= let let-binding and let-binding in expr
+- expr.let-rec-in: expr ::= let rec let-binding in expr
+- expr.let-open: expr ::= let local-definition in expr, with open module-path
+- expr.let-module: expr ::= let local-definition in expr, with module-definition
+- expr.let-exception: expr ::= let local-definition in expr, with exception-definition
+- expr.local-open: local-open-shorthand ::= module-path .( expr ) | .[ expr ] | .[| expr |] | .{ expr }
+- expr.assert-lazy: expr ::= assert expr | lazy expr
+- expr.object: object-expr ::= object class-body end
+- expr.object-method-call: object-expr ::= expr # method-name
+- expr.new: object-expr ::= new class-path
+- expr.first-class-module: expr ::= ( module module-expr : package-type ) (firstclassmodules.html)
+- expr.effect-handler: pattern-matching with effect patterns (effects.html)
+- letop.define: operator-name ::= let-operator | and-operator (bindingops.html)
+- letop.use: expr ::= let-operator letop-binding { and-operator letop-binding } in expr (bindingops.html)
+- letop.pun: letop-binding ::= value-name (bindingops.html)
+
+# modules.html: module-items
+- items.separators-leading: module-items ::= { ;; } definition ...
+- items.expression: module-items ::= ... ;; expr ...
+- items.no-separators: module-items ::= definition definition, with no ;;
+- items.let-in-first-column: a let ... in starting a line inside a definition
+- items.indented-item: definitions indented past the first column
+
+# modules.html and the module extension pages: module expressions and definitions
+- module.struct: module-expr ::= struct module-items end
+- module.nested: module-definition inside struct
+- module.struct-separators: struct holding ;; and followed by ;;
+- module.struct-begin-end: struct holding begin ... end
+- module.struct-sig-inside: struct holding module type ... = sig ... end
+- module.struct-object-inside: struct holding object ... end
+- module.struct-class-inside: struct holding class-definition
+- module.alias: module-expr ::= module-path
+- module.paren: module-expr ::= ( module-expr )
+- module.functor-sugar: module-definition ::= module module-name ( module-name : module-type ) = module-expr
+- module.functor-many: module-definition with two or more functor parameters
+- module.functor-expr: module-expr ::= functor ( module-name : module-type ) -> module-expr
+- module.functor-generative: module-definition ::= module module-name () = module-expr (generativefunctors.html)
+- module.functor-result-type: module-definition ::= module module-name ( ... ) : module-type = module-expr
+- module.apply: module-expr ::= module-expr ( module-expr )
+- module.apply-struct: module-expr ::= module-expr ( struct ... end )
+- module.apply-generative: module-expr ::= module-expr () (generativefunctors.html)
+- module.constraint-in-definition: module-definition ::= module module-name : module-type = module-expr
+- module.constraint-in-expression: module-expr ::= ( module-expr : module-type )
+- module.unpack: module-expr ::= ( val expr : package-type ) (firstclassmodules.html)
+- module.rec: definition ::= module rec module-name : module-type = module-expr { and ... } (recursivemodules.html)
+- module.attribute: module-definition with item-attribute (attributes.html)
+- open.path: local-definition ::= open module-path
+- open.in-module: open module-path inside struct
+- open.bang: open! module-path (overridingopen.html)
+- open.struct: open module-expr, with struct ... end (generalizedopens.html)
+- open.functor-application: open module-expr, with a functor application (generalizedopens.html)
+- include.path: definition ::= include module-expr, with module-path
+- include.struct: definition ::= include module-expr, with struct ... end
+- include.functor-application: definition ::= include module-expr, with a functor application
+
+# modtypes.html and the module type extension pages: module types
+- modtype.path: module-type ::= modtype-path
+- modtype.sig: module-type ::= sig { specification [;;] } end
+- modtype.sig-separators: sig holding ;;
+- modtype.sig-nested: sig holding sig ... end
+- modtype.functor: module-type ::= functor ( module-name : module-type ) -> module-type
+- modtype.arrow: module-type ::= module-type -> module-type
+- modtype.generative: module-type ::= functor () -> module-type (generativefunctors.html)
+- modtype.paren: module-type ::= ( module-type )
+- modtype.with-type: mod-constraint ::= type [type-params] typeconstr type-equation
+- modtype.with-module: mod-constraint ::= module module-path = extended-module-path
+- modtype.with-destructive: mod-constraint ::= type ... := typexpr | module ... := ... (signaturesubstitution.html)
+- modtype.with-module-type: mod-constraint ::= module type modtype-path = module-type (signaturesubstitution.html)
+- modtype.of: module-type ::= module type of module-expr (moduletypeof.html)
+- modtype.of-in-constraint: module-definition with : module type of module-expr
+- modtype.spec.val: specification ::= val value-name : typexpr
+- modtype.spec.external: specification ::= external value-name : typexpr = external-declaration
+- modtype.spec.type: specification ::= type-definition
+- modtype.spec.exception: specification ::= exception constr-decl
+- modtype.spec.class: specification ::= class-specification
+- modtype.spec.class-type: specification ::= classtype-definition
+- modtype.spec.module: specification ::= module module-name : module-type
+- modtype.spec.module-functor: specification ::= module module-name ( module-name : module-type ) : module-type
+- modtype.spec.module-type: specification ::= module type modtype-name [= module-type]
+- modtype.spec.open: specification ::= open module-path
+- modtype.spec.include: specification ::= include module-type
+- modtype.spec.module-rec: specification ::= module rec module-name : module-type { and ... } (recursivemodules.html)
+- modtype.spec.module-alias: specification ::= module module-name = module-path (modulealias.html)
+- modtype.spec.substitution: specification ::= type type-subst | module module-name := extended-module-path (signaturesubstitution.html)
+
+# typedecl.html: type and exception definitions, and external
+- type.abstract: typedef ::= typeconstr-name, with no type-information
+- type.variant: type-representation ::= = constr-decl { | constr-decl }
+- type.variant-leading-bar: type-representation ::= = | constr-decl { | constr-decl }
+- type.record: type-representation ::= = record-decl, with mutable and poly-typexpr fields
+- type.params: type-params ::= ( type-param { , type-param } )
+- type.variance: type-param ::= [ext-variance] ' ident, with + - ! +!
+- type.nonrec: type-definition ::= type nonrec typedef
+- type.and: type-definition ::= type typedef and typedef
+- type.constraint: type-constraint ::= constraint typexpr = typexpr
+- type.private: type-equation ::= = private typexpr (privatetypes.html)
+- type.equation-and-representation: type-information ::= type-equation type-representation
+- type.empty-variant: type-representation ::= = | (emptyvariants.html)
+- type.gadt: constr-decl ::= constr-name : [ constr-args -> ] typexpr (gadts.html)
+- type.extensible: type t = .. and type t += constr-decl (extensiblevariants.html)
+- type.extensible-effect: type _ Effect.t += constr-decl (effects.html)
+- type.inline-record: constr-args ::= record-decl (inlinerecords.html)
+- type.special-constructors: constr-decl ::= [] | (::) of constr-args
+- type.poly-variant: type-equation ::= = polymorphic-variant-type
+- type.object: type-equation ::= = < method-type ... >
+- type.first-column-let: a type-definition followed by let with no ;;
+- exception.decl: exception-definition ::= exception constr-decl
+- exception.alias: exception-definition ::= exception constr-name = constr
+- exception.inline-record: exception-definition with an inline record
+- external.decl: local-definition ::= external value-name : typexpr = external-declaration
+
+# classes.html: classes
+- class.definition: class-definition ::= class class-binding, with val, val mutable, method, method private, initializer
+- class.params: class-binding ::= [ type-parameters ] class-name { parameter } = class-expr
+- class.virtual: class-binding ::= virtual ..., with method virtual and val virtual
+- class.and: class-definition ::= class class-binding and class-binding
+- class.inherit: class-field ::= inherit class-expr as lowercase-ident | method! | val!, class-body ::= ( pattern )
+- class.fun-let: class-expr ::= fun { parameter }+ -> class-expr | let let-binding in class-expr
+- class.first-column-let: a let ... in starting a line inside a class body
+- class.type: classtype-definition ::= class type classtype-def
+- class.constraint: class-field ::= constraint typexpr = typexpr
+- class.expression-forms: class-expr ::= class-path | [ typexpr ] class-path | ( class-expr : class-type ) | class-expr argument | let open module-path in class-expr
+
+# attributes.html and extensionnodes.html
+- attribute.item: item-attribute ::= [@@ attr-id attr-payload ], after a let-binding
+- attribute.floating: floating-attribute ::= [@@@ attr-id attr-payload ]
+- attribute.infix: let[@ attr-id ] let-binding
+- attribute.expression: attribute ::= [@ attr-id attr-payload ], after an expression
+- attribute.type: item-attribute after a type-definition
+- extension.item: item-extension ::= [%% attr-id attr-payload ]
+- extension.infix-let: let% attr-id let-binding
+- extension.expression: extension ::= [% attr-id attr-payload ]
+- extension.quoted: {%attr-id| ... |} in an expression
+- extension.item-quoted: {%%attr-id| ... |} as an item
+
+# HOL Light: the dialect HOL Light reads through its preprocessor, not OCaml
+- hol.theorem: let NAME = prove (`term`, tactic)
+- hol.theorem-time: let NAME = time prove (...)
+- hol.theorem-rule: let NAME = ARITH_RULE `term` and the other theorem commands
+- hol.definition: let NAME = new_definition `term` | define | new_basic_definition
+- hol.recursive-definition: let NAME = new_recursive_definition theorem `term`
+- hol.term: let name = `term`
+- hol.term-hides-code: a backquoted term holding ;; let (* "
+- hol.term-in-string: a backquote inside a string literal
+- hol.loads: needs | loads | loadt "file"
+- hol.loads-in-comment-and-string: a load inside a comment or a string
+- hol.uppercase-value: a value named in capitals, with parameters
+- hol.operator-value: let (NAME) = ..., a word made infix by parse_as_infix
+- hol.kernel-module: module M = struct ... end;; as in fusion.ml
+- hol.parse-as-infix: parse_as_infix then let (op)
