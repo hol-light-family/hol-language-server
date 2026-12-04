@@ -49,13 +49,19 @@ def ocaml_command() -> list[str]:
     ocaml = shutil.which("ocaml")
     if ocaml is None:
         raise OcamlUnavailable("ocaml is not on PATH")
-    version = subprocess.run([ocaml, "-vnum"], check=True, capture_output=True, text=True).stdout.strip()
+    vnum = subprocess.run([ocaml, "-vnum"], capture_output=True, text=True)
+    version = vnum.stdout.strip()
     match = re.match(r"(\d+)\.(\d+)", version)
-    if match is None:
-        raise OcamlUnavailable(f"cannot read the OCaml version {version!r}")
+    if vnum.returncode != 0 or match is None:
+        raise OcamlUnavailable(f"`ocaml -vnum` gave no version: {(vnum.stdout + vnum.stderr).strip()!r}")
     if (int(match[1]), int(match[2])) < MINIMUM_OCAML:
         raise OcamlUnavailable(f"OCaml {version} is older than 5.5, which the syntax cases follow")
-    return [ocaml, "-I", "+compiler-libs", "ocamlcommon.cma", ORACLE]
+    command = [ocaml, "-I", "+compiler-libs", "ocamlcommon.cma", ORACLE]
+    # With no file the oracle prints nothing; this run fails if compiler-libs is missing.
+    trial = subprocess.run(command, capture_output=True, text=True)
+    if trial.returncode != 0:
+        raise OcamlUnavailable(f"OCaml {version} cannot run ocaml_oracle.ml: {trial.stderr.strip()}")
+    return command
 
 
 def read_with_ocaml(command: list[str], paths: list[str]) -> dict[str, Reading]:

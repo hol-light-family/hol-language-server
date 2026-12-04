@@ -118,8 +118,8 @@ let x = 1
 - Each case is parsed alone, and must produce no parser warning.
 - With OCaml 5.5 or later on PATH, with compiler-libs, OCaml checks every
   case not marked `+hol`. It must accept the case and read exactly what its
-  `expect` comments say. Without it, those checks are skipped with the
-  reason.
+  `expect` comments say. Without it, or if OCaml cannot run the oracle,
+  those checks are skipped with the reason.
 - `known` and `expect` comments must not hold a double quote or a comment
   delimiter: OCaml reads strings inside comments.
 
