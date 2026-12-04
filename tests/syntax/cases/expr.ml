@@ -19,7 +19,6 @@ let f x : int = x
 (* expect: f *)
 
 (* case: let.coercion *)
-(* known: `:>` after the parameters is not read, so the binding is skipped with a warning *)
 let f x :> [ `A | `B ] = x
 (* expect: f *)
 
@@ -64,22 +63,18 @@ let f ?x:y () = y
 (* expect: f *)
 
 (* case: parameter.optional-pattern-default *)
-(* known: a `?x:(pattern = default)` parameter is not read *)
 let f ?x:((a, b) = (1, 2)) () = a + b
 (* expect: f *)
 
 (* case: parameter.locally-abstract *)
-(* known: `(type t)` parameters are not read *)
 let f (type t) (x : t) = x
 (* expect: f *)
 
 (* case: parameter.locally-abstract-many *)
-(* known: `(type t)` parameters are not read *)
 let f (type a b) (x : a) (y : b) = x
 (* expect: f *)
 
 (* case: parameter.module *)
-(* known: a `(module X : S)` parameter is not read, and starts a module definition *)
 let f (module X : S with type t = int) = X.x
 (* expect: f *)
 
@@ -148,7 +143,6 @@ let x = let open List in length []
 (* expect: x *)
 
 (* case: expr.let-module *)
-(* known: `let module M = struct ... end in` is read as a module of the file, with its values *)
 let x = let module M = struct let z = 1 end in M.z
 let y = 2
 (* expect: x y *)
@@ -204,7 +198,6 @@ let o = new c
 (* expect: o *)
 
 (* case: expr.first-class-module *)
-(* known: `(module M : S)` in an expression is read as a module definition, which warns *)
 let m = (module M : S)
 (* expect: m *)
 
@@ -213,7 +206,6 @@ let y = (x : t :> u)
 (* expect: y *)
 
 (* case: letop.define *)
-(* known: binding operators such as `( let* )` are not read as operator names *)
 let ( let* ) o f = Option.bind o f
 let ( and* ) a b = (a, b)
 (* expect: let* and* *)

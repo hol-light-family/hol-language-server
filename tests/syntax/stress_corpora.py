@@ -86,7 +86,8 @@ def source_files(paths: list[str], suffixes: tuple[str, ...]) -> list[str]:
     files: list[str] = []
     for path in paths:
         if os.path.isfile(path):
-            files.append(os.path.abspath(path))
+            if path.endswith(suffixes):
+                files.append(os.path.abspath(path))
             continue
         for root, dirs, names in os.walk(path):
             dirs.sort()
