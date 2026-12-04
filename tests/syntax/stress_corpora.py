@@ -59,10 +59,18 @@ def git(*arguments: str) -> str:
     return subprocess.run(["git", *arguments], check=True, capture_output=True, text=True).stdout.strip()
 
 
+def checked_out(checkout: str) -> str | None:
+    """The commit checked out in `checkout`, or None if there is none, as after an interrupted fetch."""
+    if not os.path.isdir(os.path.join(checkout, ".git")):
+        return None
+    head = subprocess.run(["git", "-C", checkout, "rev-parse", "-q", "--verify", "HEAD"], capture_output=True, text=True)
+    return head.stdout.strip() if head.returncode == 0 else None
+
+
 def fetch(corpus: Corpus, cache: str) -> str:
-    """The corpus checked out at its commit under `cache`, fetched if missing."""
+    """The corpus checked out at its commit under `cache`, fetched if missing or incomplete."""
     checkout = os.path.join(cache, corpus.name)
-    if os.path.isdir(os.path.join(checkout, ".git")) and git("-C", checkout, "rev-parse", "HEAD") == corpus.commit:
+    if checked_out(checkout) == corpus.commit:
         return checkout
     shutil.rmtree(checkout, ignore_errors=True)
     print(f"fetching {corpus.name} at {corpus.commit[:7]}", flush=True)
