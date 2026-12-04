@@ -14,7 +14,12 @@
 
    The values of `include struct ... end` and `open struct ... end` belong to
    the enclosing module. Extension nodes ([%%ext ...], let%ext) are skipped:
-   their meaning is up to a preprocessor. *)
+   their meaning is up to a preprocessor.
+
+   Written against the syntax tree (Parsetree) of OCaml 5.5, which changes
+   between releases. It does not compile on 5.2 or 4.14: the `pconst_desc`
+   record below is new in 5.3. A later release may break it as well;
+   `MINIMUM_OCAML` in ocaml_oracle.py is the version the tests require. *)
 
 open Parsetree
 

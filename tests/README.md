@@ -90,6 +90,11 @@ module M = struct let inner = 1;; end;;
 the OCaml 5.5 manual, plus HOL Light's own forms. `categories.txt` lists the
 manual's productions, and each one must have a case.
 
+Cases of plain OCaml beyond the syntax the parser targets (the repository
+README) are kept, but best-effort. An example is labeled tuples, which
+cannot appear in HOL Light sources. The parser may fail such a case, marked
+`known:`.
+
 ```ocaml
 (* case: let.rec *)
 let rec f x = g x and g x = f x

@@ -2,6 +2,11 @@
 
 Static lookup for [HOL Light](https://github.com/jrh13/hol-light) sources. `hol_language_server_core/` parses source files and the files they load, and indexes their definitions. It does not run HOL Light.
 
+The syntax it targets:
+
+- HOL Light's, as HOL Light's preprocessor (camlp5 with pa_j) reads it.
+- Plain OCaml, as far as camlp5 supports it.
+
 ## Install
 
 Needs [uv](https://docs.astral.sh/uv/). From the checkout:
