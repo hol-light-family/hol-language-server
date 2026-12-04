@@ -29,8 +29,9 @@ then dies without its dependencies.)
     - `stress_corpora.py`: an optional command, not a test. It compares the
       parser with OCaml over the OCaml compiler and ocamlformat at pinned
       commits, or any directory, and reads Flyspeck and local HOL Light and
-      s2n-bignum checkouts for crashes, warnings and times. Its options are
-      in its docstring.
+      s2n-bignum checkouts for crashes, warnings and times. With `HOL_PP`
+      set, it compares those with OCaml too, through HOL Light's
+      preprocessor. Its options are in its docstring.
 - `hol_server_paths.py`: paths to the example files, and a service over them, shared by the tests.
 - `expectations.py`: reads and checks the `expect` comments of an example
   file (below).

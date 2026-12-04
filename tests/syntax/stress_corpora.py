@@ -1,10 +1,11 @@
 """Stress the parser on large corpora. Not part of the test suite.
 
 Reads every file of each corpus with the parser and prints a report:
-unreadable files, crashes, warnings, times, and for OCaml sources how many files the parser
+unreadable files, crashes, warnings, times, and how many files the parser
 reads the same as OCaml's own parser (`ocaml_oracle.py`), which needs OCaml
-5.5 or later on PATH. HOL Light sources are not compared, since OCaml cannot
-parse them without HOL Light's preprocessor.
+5.5 or later on PATH. HOL Light sources are compared only with `HOL_PP` set
+to HOL Light's preprocessor command (`hol.sh -pp`), through which OCaml then
+reads them; without it they are read for crashes, warnings and times only.
 
     uv run python tests/syntax/stress_corpora.py [--only NAME...]
         [--path DIR...] [--hol-path DIR...] [--hol-light DIR] [--s2n-bignum DIR]
@@ -29,7 +30,7 @@ import time
 import traceback
 from dataclasses import dataclass
 
-from ocaml_oracle import OcamlUnavailable, Reading, ocaml_command, read_with_ocaml, read_with_parser
+from ocaml_oracle import OcamlUnavailable, Reading, hol_command, ocaml_command, read_with_ocaml, read_with_parser
 
 
 @dataclass(frozen=True)
@@ -94,8 +95,9 @@ def source_files(paths: list[str], suffixes: tuple[str, ...]) -> list[str]:
     return files
 
 
-def report(name: str, paths: list[str], hol: bool, show: int) -> None:
-    """Reads the `.ml` files under `paths` (and `.hl` ones when `hol`) and prints what it found."""
+def report(name: str, paths: list[str], hol: bool, oracle_command: list[str] | None, show: int) -> None:
+    """Reads the `.ml` files under `paths` (and `.hl` ones when `hol`) and prints what it found,
+    compared with what `oracle_command` reads unless it is None."""
     print(f"\n== {name}", flush=True)
     texts: dict[str, str] = {}
     unreadable: list[str] = []
@@ -107,7 +109,8 @@ def report(name: str, paths: list[str], hol: bool, show: int) -> None:
             # Such as a dangling link the walk lists: report it and read on, without asking OCaml.
             unreadable.append(f"{path}: {error.strerror}")
     files = list(texts)
-    oracle: dict[str, Reading] = {} if hol else read_with_ocaml(ocaml_command(), files)
+    compared = oracle_command is not None
+    oracle: dict[str, Reading] = read_with_ocaml(oracle_command, files) if compared else {}
     rejected = 0
     crashed: list[str] = []
     differing: list[tuple[str, list[str]]] = []
@@ -116,7 +119,7 @@ def report(name: str, paths: list[str], hol: bool, show: int) -> None:
     definitions = 0
     timings: list[tuple[float, str]] = []
     for path in files:
-        if not hol and oracle[path].errors:
+        if compared and oracle[path].errors:
             rejected += 1
             continue
         start = time.perf_counter()
@@ -128,7 +131,7 @@ def report(name: str, paths: list[str], hol: bool, show: int) -> None:
             continue
         timings.append((time.perf_counter() - start, path))
         definitions += len(got.items["definition"])
-        if not hol and got.items != oracle[path].items:
+        if compared and got.items != oracle[path].items:
             diff = difflib.unified_diff(oracle[path].lines(), got.lines(), "ocaml", "parser", lineterm="", n=0)
             differing.append((path, list(diff)[2:]))
         if got.errors:
@@ -136,11 +139,13 @@ def report(name: str, paths: list[str], hol: bool, show: int) -> None:
             warnings += len(got.errors)
     print(f"files: {len(files)}")
     print(f"unreadable (not read): {len(unreadable)}")
-    if not hol:
+    if not compared:
+        print("not compared with OCaml: HOL_PP is not set")
+    else:
         print(f"rejected by OCaml (not compared): {rejected}")
     print(f"parser crashed: {len(crashed)}")
     print(f"parsed: {len(timings)} in {sum(t for t, _ in timings):.2f}s, definitions: {definitions}")
-    if not hol:
+    if compared:
         print(f"equal to OCaml: {len(timings) - len(differing)}, differing: {len(differing)}")
     print(f"files with parser warnings: {warned} ({warnings} warnings)")
     for seconds, path in sorted(timings, reverse=True)[:5]:
@@ -177,22 +182,30 @@ def main() -> None:
     local = options.path or options.hol_path or options.hol_light is not None or options.s2n_bignum is not None
     only = options.only if options.only is not None else ([] if local else names)
     selected = [corpus for corpus in CORPORA if corpus.name in only]
+    ocaml: list[str] | None = None
     if options.path or any(not corpus.hol for corpus in selected):
         try:
-            ocaml_command()
+            ocaml = ocaml_command()
         except OcamlUnavailable as error:
             sys.exit(f"{error}; install OCaml 5.5 or later, or leave out the corpora compared with OCaml")
+    hol: list[str] | None = None
+    if "HOL_PP" in os.environ:
+        try:
+            hol = hol_command()
+        except OcamlUnavailable as error:
+            sys.exit(f"{error}; install OCaml 5.5 or later, or unset HOL_PP to read HOL Light sources without comparing")
     for corpus in selected:
         checkout = fetch(corpus, options.cache)
-        report(corpus.name, [os.path.join(checkout, path) for path in corpus.paths], corpus.hol, options.show)
+        report(corpus.name, [os.path.join(checkout, path) for path in corpus.paths], corpus.hol,
+               hol if corpus.hol else ocaml, options.show)
     if options.path:
-        report("path", options.path, False, options.show)
+        report("path", options.path, False, ocaml, options.show)
     if options.hol_path:
-        report("hol-path", options.hol_path, True, options.show)
+        report("hol-path", options.hol_path, True, hol, options.show)
     if options.hol_light is not None:
-        report("hol-light", hol_light_paths(options.hol_light), True, options.show)
+        report("hol-light", hol_light_paths(options.hol_light), True, hol, options.show)
     if options.s2n_bignum is not None:
-        report("s2n-bignum", hol_light_paths(options.s2n_bignum), True, options.show)
+        report("s2n-bignum", hol_light_paths(options.s2n_bignum), True, hol, options.show)
 
 
 if __name__ == "__main__":
