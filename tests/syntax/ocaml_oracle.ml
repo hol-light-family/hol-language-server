@@ -1,7 +1,11 @@
 (* What the parser should find in a file, read by the OCaml compiler's own
    parser. Run as a script:
 
-     ocaml -I +compiler-libs ocamlcommon.cma tests/syntax/ocaml_oracle.ml FILE...
+     ocaml -I +compiler-libs ocamlcommon.cma tests/syntax/ocaml_oracle.ml [-pp COMMAND] FILE...
+
+   With `-pp`, each file goes through the preprocessor COMMAND first. For
+   HOL Light sources that is HOL Light's camlp5 with pa_j, the output of
+   `hol.sh -pp`.
 
    For each FILE it prints `file FILE`, then one line per item in source
    order, or `error MESSAGE` when OCaml rejects the file:
@@ -105,10 +109,7 @@ and module_binding prefix mb =
 let file path =
   print_string ("file " ^ path ^ "\n");
   items := [];
-  let channel = open_in_bin path in
-  let lexbuf = Lexing.from_channel channel in
-  Location.init lexbuf path;
-  (match Parse.implementation lexbuf with
+  (match Pparse.parse_implementation ~tool_name:"ocaml_oracle" path with
    | ast ->
        structure "" ast;
        List.iter
@@ -120,10 +121,16 @@ let file path =
          | Some (`Ok report) -> Format.asprintf "%a" Location.print_report report
          | _ -> Printexc.to_string exn
        in
-       print_string ("error " ^ String.concat " " (String.split_on_char '\n' (String.trim message)) ^ "\n"));
-  close_in channel
+       print_string ("error " ^ String.concat " " (String.split_on_char '\n' (String.trim message)) ^ "\n"))
 
 let () =
-  for i = 1 to Array.length Sys.argv - 1 do
+  let first =
+    if Array.length Sys.argv > 2 && Sys.argv.(1) = "-pp" then begin
+      Clflags.preprocessor := Some Sys.argv.(2);
+      3
+    end
+    else 1
+  in
+  for i = first to Array.length Sys.argv - 1 do
     file Sys.argv.(i)
   done

@@ -77,7 +77,7 @@ so disable one of them.
 
 ## Development
 
-`uv sync` creates `.venv` from `uv.lock`. `uv run python -m pytest` runs the tests, and `uv run basedpyright` the type check. Both run in CI on every pull request. How the tests work and how to add one: [tests/README.md](tests/README.md). The syntax checks against OCaml's own parser need OCaml 5.5 or later on PATH, and are skipped without it ([tests/README.md](tests/README.md), "Syntax cases").
+`uv sync` creates `.venv` from `uv.lock`. `uv run python -m pytest` runs the tests, and `uv run basedpyright` the type check. Both run in CI on every pull request. How the tests work and how to add one: [tests/README.md](tests/README.md). The syntax checks against OCaml's own parser need OCaml 5.5 or later on PATH, and are skipped without it. The checks of HOL Light's own forms also need `HOL_PP`, from a built HOL Light ([tests/README.md](tests/README.md), "Syntax cases").
 
 ## Acknowledgement
 

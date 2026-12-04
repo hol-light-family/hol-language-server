@@ -1,8 +1,11 @@
 """The parser against the syntax of the OCaml 5.5 manual and of HOL Light:
-the cases in `cases/`, their expected results checked by OCaml's own parser."""
+the cases in `cases/`, their expected results checked by OCaml's own parser,
+through HOL Light's preprocessor for the `+hol` cases."""
+
+from pathlib import Path
 
 import pytest
-from ocaml_oracle import OcamlUnavailable, Reading, ocaml_command, read_with_ocaml, read_with_parser
+from ocaml_oracle import OcamlUnavailable, Reading, hol_command, ocaml_command, read_with_ocaml, read_with_parser
 from syntax_cases import Case, read_categories, read_cases, split_cases
 
 from hol_language_server_core.parser import DefinitionType
@@ -23,25 +26,44 @@ def test_parser_finds_what_the_case_expects(case: Case):
     assert (reading.items, kinds, reading.errors) == (case.expected_items(), case.expected_kinds(), [])
 
 
-@pytest.fixture(scope="module")
-def ocaml_readings(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Reading]:
-    try:
-        command = ocaml_command()
-    except OcamlUnavailable as error:
-        pytest.skip(str(error))
-    directory = tmp_path_factory.mktemp("cases")
+def read_cases_with(command: list[str], hol: bool, directory: Path) -> dict[str, Reading]:
+    """The oracle's reading of each case with `hol` set as given, by case name."""
     paths: dict[str, str] = {}
     for case in CASES:
-        if not case.hol:
+        if case.hol == hol:
             path = directory / f"{case.name}.ml"
             path.write_text(case.text, encoding="utf-8", newline="")
             paths[str(path)] = case.name
     return {paths[path]: reading for path, reading in read_with_ocaml(command, list(paths)).items()}
 
 
+@pytest.fixture(scope="module")
+def ocaml_readings(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Reading]:
+    try:
+        command = ocaml_command()
+    except OcamlUnavailable as error:
+        pytest.skip(str(error))
+    return read_cases_with(command, False, tmp_path_factory.mktemp("cases"))
+
+
+@pytest.fixture(scope="module")
+def hol_readings(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Reading]:
+    try:
+        command = hol_command()
+    except OcamlUnavailable as error:
+        pytest.skip(str(error))
+    return read_cases_with(command, True, tmp_path_factory.mktemp("hol_cases"))
+
+
 @pytest.mark.parametrize("case", [pytest.param(case, id=case.name) for case in CASES if not case.hol])
 def test_ocaml_reads_what_the_case_expects(case: Case, ocaml_readings: dict[str, Reading]):
     reading = ocaml_readings[case.name]
+    assert (reading.items, reading.errors) == (case.expected_items(), [])
+
+
+@pytest.mark.parametrize("case", [pytest.param(case, id=case.name) for case in CASES if case.hol])
+def test_hol_light_reads_what_the_case_expects(case: Case, hol_readings: dict[str, Reading]):
+    reading = hol_readings[case.name]
     assert (reading.items, reading.errors) == (case.expected_items(), [])
 
 

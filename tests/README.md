@@ -129,6 +129,13 @@ let x = 1
   case not marked `+hol`. It must accept the case and read exactly what its
   `expect` comments say. Without it, or if OCaml cannot run the oracle,
   those checks are skipped with the reason.
+- With `HOL_PP` also set to HOL Light's preprocessor command, OCaml checks
+  every `+hol` case the same way, through that preprocessor. Without it,
+  those checks are skipped with the reason. From a built HOL Light:
+
+  ```sh
+  HOL_PP="$(path/to/hol-light/hol.sh -pp)" uv run python -m pytest tests/syntax
+  ```
 - `known` and `expect` comments must not hold a double quote or a comment
   delimiter: OCaml reads strings inside comments.
 

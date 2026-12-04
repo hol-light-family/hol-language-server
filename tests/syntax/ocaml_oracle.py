@@ -4,7 +4,9 @@
 parser should find: structure-level `let` names, `struct` modules, opens,
 includes, and loads. `read_with_parser` reads the same from this
 repository's parser, so the two compare kind by kind. Running OCaml needs
-OCaml 5.5 or later on PATH, with compiler-libs.
+OCaml 5.5 or later on PATH, with compiler-libs. Reading HOL Light sources
+also needs HOL Light's preprocessor command in `HOL_PP`, as `hol.sh -pp`
+prints it.
 
 Used by `test_syntax.py` on the cases, and by `stress_corpora.py` on whole
 corpora.
@@ -62,6 +64,14 @@ def ocaml_command() -> list[str]:
     if trial.returncode != 0:
         raise OcamlUnavailable(f"OCaml {version} cannot run ocaml_oracle.ml: {trial.stderr.strip()}")
     return command
+
+
+def hol_command() -> list[str]:
+    """The command that runs `ocaml_oracle.ml` through HOL Light's preprocessor, or OcamlUnavailable saying why not."""
+    preprocessor = os.environ.get("HOL_PP")
+    if preprocessor is None:
+        raise OcamlUnavailable("HOL_PP is not set; set it to the output of `hol.sh -pp` to check the +hol cases")
+    return [*ocaml_command(), "-pp", preprocessor]
 
 
 def read_with_ocaml(command: list[str], paths: list[str]) -> dict[str, Reading]:
