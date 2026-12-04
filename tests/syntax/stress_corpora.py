@@ -192,7 +192,7 @@ def main() -> None:
     if options.hol_light is not None:
         report("hol-light", hol_light_paths(options.hol_light), True, options.show)
     if options.s2n_bignum is not None:
-        report("s2n-bignum", [options.s2n_bignum], True, options.show)
+        report("s2n-bignum", hol_light_paths(options.s2n_bignum), True, options.show)
 
 
 if __name__ == "__main__":
