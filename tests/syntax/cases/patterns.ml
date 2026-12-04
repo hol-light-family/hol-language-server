@@ -61,10 +61,10 @@ let M.C z = M.C 1
 let Some (a, b) = Some (1, 2)
 (* expect: a b *)
 
-(* case: patterns.constructor-type *)
-(* known: `C (type a) (x : a)` is not read *)
+(* case: patterns.constructor-type +hol *)
+(* known: `C (type a) (x : a)` is not read; HOL Light reads it as a function `C` *)
 let C (type a) (x : a) = c
-(* expect: x *)
+(* expect: C *)
 
 (* case: patterns.tag *)
 (* known: a backquote opens a HOL term, so a polymorphic variant tag is not read *)

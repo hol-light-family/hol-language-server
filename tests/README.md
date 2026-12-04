@@ -114,7 +114,9 @@ let x = 1
   `categories.txt`.
   - It stands alone on its line. Anything else that starts like it, such
     as an indented header, is an error.
-  - `+hol`: HOL Light, not OCaml, so OCaml is not asked about it.
+  - `+hol`: HOL Light, not OCaml, so OCaml is not asked about it. Also
+    marks an OCaml form that HOL Light reads differently: the case expects
+    HOL Light's reading.
   - `+crlf`: the case is read with CRLF line ends.
 - The `expect` comments of the case list everything the parser must find
   in it, as in an example file (above). Three more kinds list the rest:

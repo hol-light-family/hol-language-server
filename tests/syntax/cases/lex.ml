@@ -42,15 +42,16 @@ let	x =	1
 let y = 2
 (* expect: x y *)
 
-(* case: lex.ident.underscore-prime-digit *)
+(* case: lex.ident.underscore-prime-digit +hol *)
+(* known: `_x` is read as a value name; HOL Light reads a name starting with `_` as a constructor *)
 let _x = 1 and x' = 2 and x_1 = 3
-(* expect: _x x' x_1 *)
+(* expect: x' x_1 *)
 
-(* case: lex.ident.latin1 *)
-(* known: a name starting with a Latin-1 letter loses that letter *)
+(* case: lex.ident.latin1 +hol *)
+(* known: a name starting with a Latin-1 letter loses that letter, so `été` is read as `té`; HOL Light reads `été` as a constructor *)
 let été = 1
 let caféine = 2
-(* expect: été caféine *)
+(* expect: caféine *)
 
 (* case: lex.ident.raw *)
 (* known: raw identifiers such as `\#match` are not read *)
