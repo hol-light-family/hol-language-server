@@ -1,7 +1,7 @@
 """Stress the parser on large corpora. Not part of the test suite.
 
 Reads every file of each corpus with the parser and prints a report:
-crashes, warnings, times, and for OCaml sources how many files the parser
+unreadable files, crashes, warnings, times, and for OCaml sources how many files the parser
 reads the same as OCaml's own parser (`ocaml_oracle.py`), which needs OCaml
 5.5 or later on PATH. HOL Light sources are not compared, since OCaml cannot
 parse them without HOL Light's preprocessor.
@@ -97,7 +97,16 @@ def source_files(paths: list[str], suffixes: tuple[str, ...]) -> list[str]:
 def report(name: str, paths: list[str], hol: bool, show: int) -> None:
     """Reads the `.ml` files under `paths` (and `.hl` ones when `hol`) and prints what it found."""
     print(f"\n== {name}", flush=True)
-    files = source_files(paths, (".ml", ".hl") if hol else (".ml",))
+    texts: dict[str, str] = {}
+    unreadable: list[str] = []
+    for path in source_files(paths, (".ml", ".hl") if hol else (".ml",)):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                texts[path] = handle.read()
+        except OSError as error:
+            # Such as a dangling link the walk lists: report it and read on, without asking OCaml.
+            unreadable.append(f"{path}: {error.strerror}")
+    files = list(texts)
     oracle: dict[str, Reading] = {} if hol else read_with_ocaml(ocaml_command(), files)
     rejected = 0
     crashed: list[str] = []
@@ -110,11 +119,9 @@ def report(name: str, paths: list[str], hol: bool, show: int) -> None:
         if not hol and oracle[path].errors:
             rejected += 1
             continue
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            text = handle.read()
         start = time.perf_counter()
         try:
-            _, got = read_with_parser(text, path)
+            _, got = read_with_parser(texts[path], path)
         except Exception:
             # A crash is a finding: count it and read on through the corpus.
             crashed.append(path + "\n" + traceback.format_exc())
@@ -128,6 +135,7 @@ def report(name: str, paths: list[str], hol: bool, show: int) -> None:
             warned += 1
             warnings += len(got.errors)
     print(f"files: {len(files)}")
+    print(f"unreadable (not read): {len(unreadable)}")
     if not hol:
         print(f"rejected by OCaml (not compared): {rejected}")
     print(f"parser crashed: {len(crashed)}")
@@ -137,6 +145,8 @@ def report(name: str, paths: list[str], hol: bool, show: int) -> None:
     print(f"files with parser warnings: {warned} ({warnings} warnings)")
     for seconds, path in sorted(timings, reverse=True)[:5]:
         print(f"slowest: {seconds:.3f}s {path}")
+    for entry in unreadable:
+        print("unreadable:", entry)
     for crash in crashed:
         print("crash:", crash)
     for path, lines in differing[:show]:
