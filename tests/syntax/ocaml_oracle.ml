@@ -107,7 +107,9 @@ and module_binding prefix mb =
   | _ -> ()
 
 let file path =
+  (* Flushed, so that if OCaml dies on this file, the caller sees which one. *)
   print_string ("file " ^ path ^ "\n");
+  flush stdout;
   items := [];
   (match Pparse.parse_implementation ~tool_name:"ocaml_oracle" path with
    | ast ->
@@ -121,7 +123,8 @@ let file path =
          | Some (`Ok report) -> Format.asprintf "%a" Location.print_report report
          | _ -> Printexc.to_string exn
        in
-       print_string ("error " ^ String.concat " " (String.split_on_char '\n' (String.trim message)) ^ "\n"))
+       print_string ("error " ^ String.concat " " (String.split_on_char '\n' (String.trim message)) ^ "\n"));
+  flush stdout
 
 let () =
   let first =

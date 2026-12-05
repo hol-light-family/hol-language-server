@@ -24,6 +24,7 @@ class Case:
     categories: list[str]
     file: str
     line: int
+    # `+hol`: read as HOL Light reads it, through its preprocessor, instead of as plain OCaml.
     hol: bool
     # Why the parser fails this case, when it is a known failure.
     known: str | None

@@ -28,10 +28,11 @@ then dies without its dependencies.)
     - `ocaml_oracle.py`: runs it, and reads the same from this parser.
     - `stress_corpora.py`: an optional command, not a test. It compares the
       parser with OCaml over the OCaml compiler and ocamlformat at pinned
-      commits, or any directory, and reads Flyspeck and local HOL Light and
-      s2n-bignum checkouts for crashes, warnings and times. With `HOL_PP`
-      set, it compares those with OCaml too, through HOL Light's
-      preprocessor. Its options are in its docstring.
+      commits, or any directory, and reads Flyspeck and any directory of
+      HOL Light sources, such as a HOL Light or s2n-bignum checkout, for
+      crashes, warnings and times. With `HOL_PP` set, it compares those
+      with OCaml too, through HOL Light's preprocessor. Its options are in
+      its docstring.
 - `hol_server_paths.py`: paths to the example files, and a service over them, shared by the tests.
 - `expectations.py`: reads and checks the `expect` comments of an example
   file (below).
@@ -115,9 +116,10 @@ let x = 1
   `categories.txt`.
   - It stands alone on its line. Anything else that starts like it, such
     as an indented header, is an error.
-  - `+hol`: HOL Light, not OCaml, so OCaml is not asked about it. Also
-    marks an OCaml form that HOL Light reads differently: the case expects
-    HOL Light's reading.
+  - `+hol`: the case is read as HOL Light reads it, through HOL Light's
+    preprocessor (below), instead of as plain OCaml. Its `expect` comments
+    give HOL Light's reading. Use it for HOL Light's own forms, and for
+    OCaml that HOL Light reads differently.
   - `+crlf`: the case is read with CRLF line ends.
 - The `expect` comments of the case list everything the parser must find
   in it, as in an example file (above). Three more kinds list the rest:

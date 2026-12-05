@@ -8,16 +8,18 @@ to HOL Light's preprocessor command (`hol.sh -pp`), through which OCaml then
 reads them; without it they are read for crashes, warnings and times only.
 
     uv run python tests/syntax/stress_corpora.py [--only NAME...]
-        [--path DIR...] [--hol-path DIR...] [--hol-light DIR] [--s2n-bignum DIR]
+        [--path DIR...] [--hol-path DIR...]
 
 - The corpora: the OCaml compiler sources and ocamlformat's tests, compared
   with OCaml, and Flyspeck, read as HOL Light. Each is fetched at a pinned
   commit into a cache directory and reused from there.
 - `--path` compares any directory of `.ml` files with OCaml; `--hol-path`
-  reads any directory of HOL Light sources. `--hol-light` and `--s2n-bignum`
-  read those checkouts as HOL Light.
-- Without any of those four, every corpus runs; with one, only the corpora
-  `--only` names.
+  reads any directory of HOL Light sources, such as a HOL Light or
+  s2n-bignum checkout. Both skip `_opam` directories.
+- Without either, every corpus runs; with one, only the corpora `--only`
+  names.
+- Files OCaml rejects are still read by the parser, for crashes, warnings
+  and times, but not compared.
 """
 
 import argparse
@@ -30,7 +32,7 @@ import time
 import traceback
 from dataclasses import dataclass
 
-from ocaml_oracle import OcamlUnavailable, Reading, hol_command, ocaml_command, read_with_ocaml, read_with_parser
+from ocaml_oracle import ORACLE_FAILED, OcamlUnavailable, Reading, hol_command, ocaml_command, read_with_ocaml, read_with_parser
 
 
 @dataclass(frozen=True)
@@ -90,7 +92,8 @@ def source_files(paths: list[str], suffixes: tuple[str, ...]) -> list[str]:
             files.append(os.path.abspath(path))
             continue
         for root, dirs, names in os.walk(path):
-            dirs.sort()
+            # `_opam` holds an opam switch's OCaml sources, not the project's.
+            dirs[:] = sorted(name for name in dirs if name != "_opam")
             files.extend(os.path.abspath(os.path.join(root, name)) for name in sorted(names) if name.endswith(suffixes))
     return files
 
@@ -112,6 +115,8 @@ def report(name: str, paths: list[str], hol: bool, oracle_command: list[str] | N
     compared = oracle_command is not None
     oracle: dict[str, Reading] = read_with_ocaml(oracle_command, files) if compared else {}
     rejected = 0
+    # Files OCaml accepts that the parser reads the same.
+    equal = 0
     crashed: list[str] = []
     differing: list[tuple[str, list[str]]] = []
     warned = 0
@@ -119,9 +124,10 @@ def report(name: str, paths: list[str], hol: bool, oracle_command: list[str] | N
     definitions = 0
     timings: list[tuple[float, str]] = []
     for path in files:
-        if compared and oracle[path].errors:
+        # A file OCaml rejects is still read, for crashes and times, as an editor reads one half-written.
+        accepted = compared and not oracle[path].errors
+        if compared and not accepted:
             rejected += 1
-            continue
         start = time.perf_counter()
         try:
             _, got = read_with_parser(texts[path], path)
@@ -131,9 +137,11 @@ def report(name: str, paths: list[str], hol: bool, oracle_command: list[str] | N
             continue
         timings.append((time.perf_counter() - start, path))
         definitions += len(got.items["definition"])
-        if compared and got.items != oracle[path].items:
+        if accepted and got.items != oracle[path].items:
             diff = difflib.unified_diff(oracle[path].lines(), got.lines(), "ocaml", "parser", lineterm="", n=0)
             differing.append((path, list(diff)[2:]))
+        elif accepted:
+            equal += 1
         if got.errors:
             warned += 1
             warnings += len(got.errors)
@@ -142,16 +150,20 @@ def report(name: str, paths: list[str], hol: bool, oracle_command: list[str] | N
     if not compared:
         print("not compared with OCaml: HOL_PP is not set")
     else:
-        print(f"rejected by OCaml (not compared): {rejected}")
+        print(f"rejected by OCaml (read, not compared): {rejected}")
     print(f"parser crashed: {len(crashed)}")
     print(f"parsed: {len(timings)} in {sum(t for t, _ in timings):.2f}s, definitions: {definitions}")
     if compared:
-        print(f"equal to OCaml: {len(timings) - len(differing)}, differing: {len(differing)}")
+        print(f"equal to OCaml: {equal}, differing: {len(differing)}")
     print(f"files with parser warnings: {warned} ({warnings} warnings)")
     for seconds, path in sorted(timings, reverse=True)[:5]:
         print(f"slowest: {seconds:.3f}s {path}")
     for entry in unreadable:
         print("unreadable:", entry)
+    for path in files:
+        for error in oracle[path].errors if compared else []:
+            if error.startswith(ORACLE_FAILED):
+                print(f"{path}: {error}")
     for crash in crashed:
         print("crash:", crash)
     for path, lines in differing[:show]:
@@ -160,26 +172,20 @@ def report(name: str, paths: list[str], hol: bool, oracle_command: list[str] | N
             print("  " + line)
 
 
-def hol_light_paths(checkout: str) -> list[str]:
-    # `_opam` holds an opam switch's OCaml sources, not HOL Light.
-    return [os.path.join(checkout, name) for name in sorted(os.listdir(checkout)) if name != "_opam"]
-
-
 def main() -> None:
     names = [corpus.name for corpus in CORPORA]
     arguments = argparse.ArgumentParser(description="Stress the parser on large OCaml and HOL Light corpora.")
     arguments.add_argument("--only", nargs="+", choices=names,
                            help="downloaded corpora to run (default: all, or none with a local path)")
     arguments.add_argument("--path", nargs="+", default=[], help="local .ml files or directories to compare with OCaml")
-    arguments.add_argument("--hol-path", nargs="+", default=[], help="local HOL Light files or directories to read")
-    arguments.add_argument("--hol-light", help="a local HOL Light checkout to read")
-    arguments.add_argument("--s2n-bignum", help="a local s2n-bignum checkout to read")
+    arguments.add_argument("--hol-path", nargs="+", default=[],
+                           help="local HOL Light files or directories to read, such as a HOL Light or s2n-bignum checkout")
     arguments.add_argument("--cache", default=os.path.join(
         os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "hol-language-server", "stress"),
         help="where the downloaded corpora are kept (default: %(default)s)")
     arguments.add_argument("--show", type=int, default=0, help="differing files to print in full, per corpus")
     options = arguments.parse_args()
-    local = options.path or options.hol_path or options.hol_light is not None or options.s2n_bignum is not None
+    local = options.path or options.hol_path
     only = options.only if options.only is not None else ([] if local else names)
     selected = [corpus for corpus in CORPORA if corpus.name in only]
     ocaml: list[str] | None = None
@@ -189,7 +195,7 @@ def main() -> None:
         except OcamlUnavailable as error:
             sys.exit(f"{error}; install OCaml 5.5 or later, or leave out the corpora compared with OCaml")
     hol: list[str] | None = None
-    if "HOL_PP" in os.environ:
+    if os.environ.get("HOL_PP", "").strip():
         try:
             hol = hol_command()
         except OcamlUnavailable as error:
@@ -202,10 +208,6 @@ def main() -> None:
         report("path", options.path, False, ocaml, options.show)
     if options.hol_path:
         report("hol-path", options.hol_path, True, hol, options.show)
-    if options.hol_light is not None:
-        report("hol-light", hol_light_paths(options.hol_light), True, hol, options.show)
-    if options.s2n_bignum is not None:
-        report("s2n-bignum", hol_light_paths(options.s2n_bignum), True, hol, options.show)
 
 
 if __name__ == "__main__":

@@ -79,4 +79,5 @@ jobs:
           eval $(opam env)
           uv run python -m pytest tests/syntax -rs | tee "$RUNNER_TEMP/syntax.txt"
           # A skip here means OCaml or pa_j did not run, which this job exists to prevent.
-          ! grep -q "^SKIPPED" "$RUNNER_TEMP/syntax.txt"
+          # (Not `! grep`: `set -e` ignores a negated command unless it is the last.)
+          if grep "^SKIPPED" "$RUNNER_TEMP/syntax.txt"; then exit 1; fi
