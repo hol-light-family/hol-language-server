@@ -295,3 +295,6 @@ finds the item after them.
 - hol.operator-value: let (NAME) = ..., a word made infix by parse_as_infix
 - hol.kernel-module: module M = struct ... end;; as in fusion.ml
 - hol.parse-as-infix: parse_as_infix then let (op)
+- hol.jrh-lexer-unset: unset_jrh_lexer;; ... set_jrh_lexer;;, OCaml's name rule between them
+- hol.jrh-lexer-in-comment-and-string: unset_jrh_lexer inside a comment or a string, which does nothing
+- hol.jrh-lexer-unset-underscore: a name starting with _ after unset_jrh_lexer, still a constructor

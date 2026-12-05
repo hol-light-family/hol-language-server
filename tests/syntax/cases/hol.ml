@@ -77,3 +77,29 @@ let after = 0;;
 parse_as_infix("++", (16, "right"));;
 let (++) x y = x + y;;
 (* expect: ++ *)
+
+(* case: hol.jrh-lexer-unset +hol *)
+(* known: the lexer switches are not read: after `unset_jrh_lexer`, `MY_VALUE` is a constructor, so its `let` defines nothing *)
+unset_jrh_lexer;;
+module Gr = struct
+  module V = struct let create x = x end
+end;;
+let v = Gr.V.create 1;;
+let MY_VALUE = 1;;
+set_jrh_lexer;;
+let MY_TAC = 2;;
+(* expect: Gr.V.create v MY_TAC *)
+(* expect module: Gr Gr.V *)
+
+(* case: hol.jrh-lexer-in-comment-and-string +hol *)
+(* unset_jrh_lexer;; *)
+let s = "unset_jrh_lexer;;";;
+let MY_TAC = 1;;
+(* expect: s MY_TAC *)
+
+(* case: hol.jrh-lexer-unset-underscore +hol *)
+(* known: the lexer switches are not read, and `_x` is read as a value name; HOL Light reads it as a constructor in either mode *)
+unset_jrh_lexer;;
+let _x = 1 and y = 2;;
+set_jrh_lexer;;
+(* expect: y *)
