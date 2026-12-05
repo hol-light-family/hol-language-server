@@ -59,13 +59,14 @@ jobs:
       - name: Build pa_j
         run: |
           set -e
+          # setup-ocaml's switch is local to this checkout, so opam finds it only from here.
+          eval $(opam env)
           git init -q "$RUNNER_TEMP/hol-light"
           cd "$RUNNER_TEMP/hol-light"
           git remote add origin https://github.com/jrh13/hol-light
           git sparse-checkout set pa_j
           git fetch -q --depth 1 --filter=blob:none origin "$HOL_LIGHT_COMMIT"
           git checkout -q FETCH_HEAD
-          eval $(opam env)
           cp "pa_j/$(bash pa_j/chooser.sh)" pa_j.ml
           ocamlc -safe-string -c -pp "camlp5r pa_lexer.cmo pa_extend.cmo q_MLast.cmo" \
             -I "$(camlp5 -where)" -I "$(ocamlfind query camlp-streams)" pa_j.ml
