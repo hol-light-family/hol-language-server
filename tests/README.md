@@ -139,6 +139,8 @@ let x = 1
   ```sh
   HOL_PP="$(path/to/hol-light/hol.sh -pp)" uv run python -m pytest tests/syntax
   ```
+- With `REQUIRE_SYNTAX_ORACLES=1`, as in CI, those checks fail instead of
+  being skipped.
 - `known` and `expect` comments must not hold a double quote or a comment
   delimiter: OCaml reads strings inside comments.
 

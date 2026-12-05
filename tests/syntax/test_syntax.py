@@ -2,7 +2,9 @@
 the cases in `cases/`, their expected results checked by OCaml's own parser,
 through HOL Light's preprocessor for the `+hol` cases."""
 
+import os
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 from ocaml_oracle import OcamlUnavailable, Reading, hol_command, ocaml_command, read_with_ocaml, read_with_parser
@@ -11,6 +13,13 @@ from syntax_cases import Case, read_categories, read_cases, split_cases
 from hol_language_server_core.parser import DefinitionType
 
 CASES = read_cases()
+
+
+def unavailable(error: OcamlUnavailable) -> NoReturn:
+    """Skips the OCaml checks, or fails them with REQUIRE_SYNTAX_ORACLES set, as in CI."""
+    if os.environ.get("REQUIRE_SYNTAX_ORACLES"):
+        pytest.fail(f"REQUIRE_SYNTAX_ORACLES is set, but {error}")
+    pytest.skip(str(error))
 
 
 def case_param(case: Case) -> object:
@@ -42,7 +51,7 @@ def ocaml_readings(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Readin
     try:
         command = ocaml_command()
     except OcamlUnavailable as error:
-        pytest.skip(str(error))
+        unavailable(error)
     return read_cases_with(command, False, tmp_path_factory.mktemp("cases"))
 
 
@@ -51,7 +60,7 @@ def hol_readings(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Reading]
     try:
         command = hol_command()
     except OcamlUnavailable as error:
-        pytest.skip(str(error))
+        unavailable(error)
     return read_cases_with(command, True, tmp_path_factory.mktemp("hol_cases"))
 
 

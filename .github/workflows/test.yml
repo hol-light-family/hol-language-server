@@ -35,8 +35,10 @@ jobs:
     timeout-minutes: 30
     name: Syntax checks against OCaml and HOL Light's preprocessor
     env:
-      # pa_j comes from this HOL Light commit; OCaml 5.5 needs camlp5 8.05 (HOL Light's opam file).
-      HOL_LIGHT_COMMIT: 6090208e0bfe25dfdc47b9666bb000e32c0d37e3
+      # The checks fail instead of being skipped if OCaml or pa_j does not run.
+      REQUIRE_SYNTAX_ORACLES: 1
+      # What `hol.sh -pp` prints for the HOL Light checkout below.
+      HOL_PP: camlp5r pa_lexer.cmo pa_extend.cmo q_MLast.cmo -I ${{ github.workspace }}/hol-light pa_j.cmo
 
     steps:
       - name: Checkout
@@ -54,30 +56,19 @@ jobs:
           ocaml-compiler: "5.5"
 
       - name: Install camlp5
+        # OCaml 5.5 needs camlp5 8.05 (HOL Light's opam file).
         run: opam install -y camlp5.8.05.02 camlp-streams ocamlfind
 
+      - name: Checkout HOL Light's preprocessor
+        uses: actions/checkout@v7
+        with:
+          repository: jrh13/hol-light
+          ref: 6090208e0bfe25dfdc47b9666bb000e32c0d37e3
+          path: hol-light
+          sparse-checkout: pa_j
+
       - name: Build pa_j
-        run: |
-          set -e
-          # setup-ocaml's switch is local to this checkout, so opam finds it only from here.
-          eval $(opam env)
-          git init -q "$RUNNER_TEMP/hol-light"
-          cd "$RUNNER_TEMP/hol-light"
-          git remote add origin https://github.com/jrh13/hol-light
-          git sparse-checkout set pa_j
-          git fetch -q --depth 1 --filter=blob:none origin "$HOL_LIGHT_COMMIT"
-          git checkout -q FETCH_HEAD
-          cp "pa_j/$(bash pa_j/chooser.sh)" pa_j.ml
-          ocamlc -safe-string -c -pp "camlp5r pa_lexer.cmo pa_extend.cmo q_MLast.cmo" \
-            -I "$(camlp5 -where)" -I "$(ocamlfind query camlp-streams)" pa_j.ml
-          # What `hol.sh -pp` prints for this directory.
-          echo "HOL_PP=camlp5r pa_lexer.cmo pa_extend.cmo q_MLast.cmo -I $RUNNER_TEMP/hol-light pa_j.cmo" >> "$GITHUB_ENV"
+        run: opam exec -- make -C hol-light pa_j.cmo
 
       - name: Run the syntax checks
-        run: |
-          set -eo pipefail
-          eval $(opam env)
-          uv run python -m pytest tests/syntax -rs | tee "$RUNNER_TEMP/syntax.txt"
-          # A skip here means OCaml or pa_j did not run, which this job exists to prevent.
-          # (Not `! grep`: `set -e` ignores a negated command unless it is the last.)
-          if grep "^SKIPPED" "$RUNNER_TEMP/syntax.txt"; then exit 1; fi
+        run: opam exec -- uv run python -m pytest tests/syntax -rs
