@@ -28,3 +28,47 @@ jobs:
 
       - name: Type check
         run: uv run basedpyright
+
+  syntax:
+    # Its own job: installing OCaml and camlp5 takes minutes the other job need not wait for.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    name: Syntax checks against OCaml and HOL Light's preprocessor
+    env:
+      # The checks fail instead of being skipped if OCaml or pa_j does not run.
+      REQUIRE_SYNTAX_ORACLES: 1
+      # What `hol.sh -pp` prints for the HOL Light checkout below.
+      HOL_PP: camlp5r pa_lexer.cmo pa_extend.cmo q_MLast.cmo -I ${{ github.workspace }}/hol-light pa_j.cmo
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Install OCaml
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "5.5"
+
+      - name: Install camlp5
+        # OCaml 5.5 needs camlp5 8.05 (HOL Light's opam file).
+        run: opam install -y camlp5.8.05.02 camlp-streams ocamlfind
+
+      - name: Checkout HOL Light's preprocessor
+        uses: actions/checkout@v7
+        with:
+          repository: jrh13/hol-light
+          ref: 6090208e0bfe25dfdc47b9666bb000e32c0d37e3
+          path: hol-light
+          sparse-checkout: pa_j
+
+      - name: Build pa_j
+        run: opam exec -- make -C hol-light pa_j.cmo
+
+      - name: Run the syntax checks
+        run: opam exec -- uv run python -m pytest tests/syntax -rs
