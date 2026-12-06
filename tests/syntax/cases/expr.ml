@@ -19,7 +19,6 @@ let f x : int = x
 (* expect: f *)
 
 (* case: let.coercion *)
-(* known: `:>` after the parameters is not read, so the binding is skipped with a warning *)
 let f x :> [ `A | `B ] = x
 (* expect: f *)
 
@@ -64,17 +63,14 @@ let f ?x:y () = y
 (* expect: f *)
 
 (* case: parameter.optional-pattern-default *)
-(* known: a `?x:(pattern = default)` parameter is not read *)
 let f ?x:((a, b) = (1, 2)) () = a + b
 (* expect: f *)
 
 (* case: parameter.locally-abstract *)
-(* known: `(type t)` parameters are not read *)
 let f (type t) (x : t) = x
 (* expect: f *)
 
 (* case: parameter.locally-abstract-many *)
-(* known: `(type t)` parameters are not read *)
 let f (type a b) (x : a) (y : b) = x
 (* expect: f *)
 
@@ -213,7 +209,6 @@ let y = (x : t :> u)
 (* expect: y *)
 
 (* case: letop.define *)
-(* known: binding operators such as `( let* )` are not read as operator names *)
 let ( let* ) o f = Option.bind o f
 let ( and* ) a b = (a, b)
 (* expect: let* and* *)

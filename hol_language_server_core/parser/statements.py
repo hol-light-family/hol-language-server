@@ -6,14 +6,17 @@ import logging
 import re
 from dataclasses import dataclass
 
-from hol_language_server_core.parser.lexer import (Lexer, LexerState, ParserError, Token, TokenType, end_position,
-                                                   line_number)
+from hol_language_server_core.parser.lexer import (OCAML_KEYWORDS, Lexer, LexerState, ParserError, Token, TokenType,
+                                                   end_position, line_number)
 from hol_language_server_core.parser.model import (CustomCommands, Definition, DefinitionType, Dependency, LoadPath,
                                                    Module, OpenDecl, ParseResult)
 from hol_language_server_core.parser.terms import declared_infixes, term_constants
 from hol_language_server_core.text import CHAR_LITERAL, QUOTED_STRING_OPEN, Position, Range
 
 logger = logging.getLogger(__name__)
+
+_OPEN_BRACKETS = ("(", "[", "[|", "{")
+_CLOSE_BRACKETS = (")", "]", "|]", "}")
 
 
 def parse_text(text: str, file_path: str, custom: CustomCommands,
@@ -177,19 +180,22 @@ class Parser(Lexer):
             result = ""
             token = self.next_skip_comments()
             if token.value == "(":
-                inner = self._parse_type(True)
-                self.expect(")")
-                result = f"({inner})"
+                if self.peek_skip_comments().value == "module":
+                    # A package type, `(module S)`.
+                    self._skip_until(")")
+                    result = self.text[token.start_pos:self.expect(")").end_pos]
+                else:
+                    inner = self._parse_type(True)
+                    self.expect(")")
+                    result = f"({inner})"
             elif token.type == TokenType.identifier:
                 result = token.get_value(self.text)
             elif token.value == "'":
                 token = self.expect(TokenType.identifier)
                 result = "'" + token.get_value(self.text)
-            while True:
-                token = self.match1(TokenType.identifier)
-                if token is None:
-                    break
-                result = result + " " + token.get_value(self.text)
+            while (self.peek_skip_comments().type == TokenType.identifier
+                   and self.peek().value not in OCAML_KEYWORDS):
+                result = result + " " + self.next_token().get_value(self.text)
             return result
 
         def compound_type() -> str:
@@ -200,6 +206,11 @@ class Parser(Lexer):
                 if token.value in ("->", "*") or (allow_comma and token.value == ","):
                     self.next_token()
                     result.append(", " if token.value == "," else " " + token.value + " ")
+                elif token.value == "as":
+                    # An alias, `t as 'a`.
+                    self.next_token()
+                    result.append(" as " + atom())
+                    break
                 else:
                     break
             return "".join(result)
@@ -210,18 +221,26 @@ class Parser(Lexer):
         def atom() -> list[Binding]:
             result: list[Binding]
             token = self.next_skip_comments()
+            if token.value == "lazy" or (token.type == TokenType.identifier and (token.value or "").endswith(".")):
+                # `lazy p`, or a local open `M.(p)` or `M.[p]`: the names are those of p.
+                return atom()
             if token.value == "(":
                 # ( pattern [: type] )
                 token = self.peek_skip_comments()
+                operator = self._operator_name()
                 if token.value == ")":
                     # unit pattern
                     self.next_token()
                     result = []
-                elif token.type == TokenType.operator:
-                    # ( operator )
-                    self.next_token()
-                    result = [Binding(token)]
+                elif operator is not None:
+                    # ( operator ), including binding operators such as ( let* )
+                    result = [Binding(operator)]
+                elif token.value in ("type", "module"):
+                    # Locally abstract types, `(type a b)`, and first-class
+                    # modules, `(module X : S)`: no value is bound.
+                    self._skip_until(")")
                     self.expect(")")
+                    result = []
                 else:
                     result = self._parse_pattern(True)
                     if self.match1(":"):
@@ -252,6 +271,22 @@ class Parser(Lexer):
                         break
                     result.extend(record_field())
                 self.expect("}")
+            elif token.value == "#":
+                # A type abbreviation of polymorphic variants, `#t`.
+                self.expect(TokenType.identifier)
+                result = []
+            elif token.value == "~":
+                # An element of a labeled tuple: `~x`, `~(x : t)`, or `~x:p`.
+                if self.peek_skip_comments().value == "(":
+                    result = atom()
+                else:
+                    label = self.expect(TokenType.identifier)
+                    result = atom() if self.match1(":") else [Binding(label)]
+            elif token.type == TokenType.string or (token.value or "")[:1].isdigit() or (
+                    (token.value or "")[:1] == "'" and len(token.value or "") > 1):
+                # A constant, which binds nothing: a string, a number, or a
+                # character literal (a lone `'` is a type variable's quote).
+                result = []
             elif token.type == TokenType.identifier:
                 # identifier
                 result = [] if token.value == "_" else [Binding(token)]
@@ -285,7 +320,8 @@ class Parser(Lexer):
             result: list[Binding] = []
             while True:
                 result.extend(atom())
-                if self.peek_skip_comments().value != "::":
+                # `::` conses; `..` makes a character range.
+                if self.peek_skip_comments().value not in ("::", ".."):
                     break
                 self.next_token()
             return result
@@ -295,7 +331,7 @@ class Parser(Lexer):
             while True:
                 result.extend(cons())
                 if self.match1("as"):
-                    self.expect(TokenType.identifier)
+                    result.append(Binding(self.expect(TokenType.identifier)))
                 if self.peek_skip_comments().value != ",":
                     break
                 self.next_token()
@@ -303,18 +339,45 @@ class Parser(Lexer):
 
         return tup()
 
-    def _skip_to_closing_bracket(self) -> None:
-        """Skip tokens until an unmatched `)` (not consumed)."""
+    def _operator_name(self) -> Token | None:
+        """After `(`: an operator name such as `+` or `let*` and its `)`, consumed; else None, consuming nothing."""
+        state = self.save_state()
+        name = self.next_skip_comments()
+        if name.value in ("let", "and"):
+            operator = self.next_token()
+            if operator.type != TokenType.operator or operator.start_pos != name.end_pos:
+                self.reset_state(state)
+                return None
+            name = Token(TokenType.operator, name.start_pos, operator.end_pos,
+                         self.text[name.start_pos:operator.end_pos])
+        if name.type == TokenType.operator and self.match1(")") is not None:
+            return name
+        self.reset_state(state)
+        return None
+
+    def _skip_attributes(self) -> None:
+        """Skip attributes such as `[@inline]` at the current position."""
+        while self.peek_skip_comments().value == "[":
+            state = self.save_state()
+            self.next_token()
+            if not (self.peek().value or "").startswith("@"):
+                self.reset_state(state)
+                return
+            self._skip_until("]")
+            self.match1("]")
+
+    def _skip_until(self, stop: str) -> None:
+        """Skip tokens until `stop` outside brackets, such as an unmatched `)` (not consumed)."""
         depth = 0
         while True:
             token = self.peek_skip_comments()
             if token.type == TokenType.eof or token.type == TokenType.statement_separator:
                 return
-            if token.value == ")" and depth == 0:
+            if token.value == stop and depth == 0:
                 return
-            if token.value in ("(", "[", "[|", "{"):
+            if token.value in _OPEN_BRACKETS:
                 depth += 1
-            elif token.value in (")", "]", "|]", "}"):
+            elif token.value in _CLOSE_BRACKETS:
                 depth -= 1
             self.next_token()
 
@@ -345,15 +408,19 @@ class Parser(Lexer):
                     type_text = self._parse_type()
                 if self.match1("="):
                     # A default value: skip the expression.
-                    self._skip_to_closing_bracket()
+                    self._skip_until(")")
                 self.expect(")")
             else:
                 name_token = self.expect(TokenType.identifier)
                 type_text = ""
                 if self.match1(":"):
                     if self.match1("("):
-                        # [:typexpr][= expr] is not supported.
+                        # ?x:(pattern [: type] [= default])
                         result = self._parse_pattern(True)
+                        if self.match1(":"):
+                            self._parse_type()
+                        if self.match1("="):
+                            self._skip_until(")")
                         self.expect(")")
                         return result
                     return self._parse_pattern(False)
@@ -366,6 +433,9 @@ class Parser(Lexer):
         types: list[str] = []
         while True:
             token = self.peek_skip_comments()
+            if token.value == ":>":
+                self._skip_until("=")
+                return result
             if token.value == ":" or token.value == "=":
                 break
             par = self._parse_parameter()
@@ -531,9 +601,9 @@ class Parser(Lexer):
             if token.type == TokenType.eof or token.type == TokenType.statement_separator:
                 break
             value = token.value or ""
-            if value in ("(", "[", "[|", "{", "begin", "struct", "sig", "object"):
+            if value in _OPEN_BRACKETS or value in ("begin", "struct", "sig", "object"):
                 depth += 1
-            elif value in (")", "]", "|]", "}", "end"):
+            elif value in _CLOSE_BRACKETS or value == "end":
                 depth -= 1
                 if depth < 0:
                     break
@@ -666,8 +736,16 @@ class Parser(Lexer):
     def _parse_let_statement(self, uri: str, definitions: list[Definition],
                              module_stack: list[Module]) -> None:
         """`let` is already consumed. Records the bindings it defines."""
+        if (self.peek().value or "").startswith("%"):
+            # An extension node, `let%ext`: its meaning is up to a preprocessor.
+            return
+        if self.peek_skip_comments().value in ("module", "open", "exception"):
+            # `let module`, `let open`, `let exception`: local, and no value.
+            return
+        self._skip_attributes()
         if self.peek_skip_comments().value == "rec":
             self.next_token()
+            self._skip_attributes()
         # `let a = ... and b = ...`: states after each top-level `and`.
         and_states = self._find_top_level_ands()
         self._parse_binding(uri, definitions, module_stack)
