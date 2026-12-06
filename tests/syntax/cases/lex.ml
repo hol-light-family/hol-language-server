@@ -12,13 +12,11 @@ let x = 1
 (* expect: x *)
 
 (* case: lex.comment.string *)
-(* known: a string inside a comment does not hide a comment end in it, and its closing quote then opens a string *)
 (* "*)" *) let x = 1
 let y = 2
 (* expect: x y *)
 
 (* case: lex.comment.quoted-string *)
-(* known: a quoted string inside a comment does not hide a comment end in it *)
 (* {|*)|} *) let x = 1
 let y = 2
 (* expect: x y *)
@@ -48,13 +46,12 @@ let _x = 1 and x' = 2 and x_1 = 3
 (* expect: x' x_1 *)
 
 (* case: lex.ident.latin1 +hol *)
-(* known: a name starting with a Latin-1 letter loses that letter, so `été` is read as `té`; HOL Light reads `été` as a constructor *)
+(* known: `été` is read as a value name; HOL Light reads it as a constructor *)
 let été = 1
 let caféine = 2
 (* expect: caféine *)
 
 (* case: lex.ident.raw *)
-(* known: raw identifiers such as `\#match` are not read *)
 let \#match = 1
 let after = 0
 (* expect: match after *)

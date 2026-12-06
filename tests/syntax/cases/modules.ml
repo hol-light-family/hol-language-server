@@ -342,7 +342,6 @@ let x = [%ext 1]
 (* expect: x *)
 
 (* case: extension.quoted *)
-(* known: quoted extensions `{%ext|...|}` are not read as quoted strings: a double quote inside one opens a string *)
 let x = {%ext|text " (* |}
 let y = 2
 (* expect: x y *)
