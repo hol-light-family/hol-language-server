@@ -125,7 +125,6 @@ let ~x, ~y = ~x:1, ~y:2
 (* expect: x y *)
 
 (* case: patterns.module *)
-(* known: a `(module X : S)` parameter is not read, and starts a module definition *)
 let f (module X : S) = X.x
 (* expect: f *)
 
@@ -194,7 +193,6 @@ let f : type a. a list -> int = fun l -> List.length l
 (* expect: f *)
 
 (* case: types.package *)
-(* known: `(module S)` in a type is read as a module definition, which warns *)
 let m : (module S) option = None
 (* expect: m *)
 

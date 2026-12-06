@@ -44,7 +44,6 @@ let z = 2
 (* expect module: M *)
 
 (* case: module.struct-object-inside *)
-(* known: the `end` of an `object` inside a struct closes the module *)
 module M = struct
   let o = object method m = 1 end
   let y = 1
@@ -54,7 +53,6 @@ let z = 2
 (* expect module: M *)
 
 (* case: module.struct-class-inside *)
-(* known: the `end` of an `object` inside a struct closes the module *)
 module M = struct
   class c = object end
   let y = 1
@@ -74,7 +72,6 @@ module F (X : S) = struct let y = X.x end
 (* expect module: F *)
 
 (* case: module.functor-many *)
-(* known: a functor with more than one parameter is not read *)
 module F (X : S) (Y : S) = struct let z = 1 end
 (* expect: F.z *)
 (* expect module: F *)
@@ -85,7 +82,6 @@ module F = functor (X : S) -> struct let y = 1 end
 (* expect module: F *)
 
 (* case: module.functor-generative *)
-(* known: a generative functor `module G () = ...` is not read *)
 module G () = struct let y = 1 end
 (* expect: G.y *)
 (* expect module: G *)
@@ -101,13 +97,11 @@ let after = 0
 (* expect: after *)
 
 (* case: module.apply-struct *)
-(* known: `F (struct ... end)` is read as the body of the module being defined *)
 module N = F (struct let x = 1 end)
 let after = 0
 (* expect: after *)
 
 (* case: module.apply-generative *)
-(* known: applying a generative functor, `G ()`, warns *)
 module N = G ()
 let after = 0
 (* expect: after *)
@@ -123,13 +117,11 @@ module M = (struct let x = 1 end : S)
 (* expect module: M *)
 
 (* case: module.unpack *)
-(* known: `(val m : S)` warns *)
 module M = (val m : S)
 let after = 0
 (* expect: after *)
 
 (* case: module.rec *)
-(* known: `module rec` is not read *)
 module rec A : sig val x : int end = struct let x = 1 end
 and B : sig val y : int end = struct let y = 2 end
 (* expect: A.x B.y *)
@@ -160,7 +152,6 @@ let after = 0
 (* expect: after *)
 
 (* case: modtype.spec.val modtype.spec.external modtype.spec.type modtype.spec.exception modtype.spec.class modtype.spec.class-type modtype.spec.module modtype.spec.module-functor modtype.spec.module-type modtype.spec.open modtype.spec.include modtype.spec.module-rec modtype.spec.module-alias *)
-(* known: specifications inside `sig` are read as items: module specifications warn, and `open List` is recorded *)
 module type S = sig
   val x : int
   external f : int -> int = "c_f"
@@ -195,7 +186,6 @@ let after = 0
 (* expect: after *)
 
 (* case: modtype.functor *)
-(* known: functor module types warn *)
 module type F = functor (X : S) -> S
 let after = 0
 (* expect: after *)
@@ -206,7 +196,6 @@ let after = 0
 (* expect: after *)
 
 (* case: modtype.generative *)
-(* known: functor module types warn *)
 module type G = functor () -> S
 let after = 0
 (* expect: after *)
@@ -222,13 +211,11 @@ let after = 0
 (* expect: after *)
 
 (* case: modtype.with-destructive *)
-(* known: `:=` substitutions warn *)
 module type T = S with type t := int and module M := List
 let after = 0
 (* expect: after *)
 
 (* case: modtype.with-module-type *)
-(* known: `with module type` constraints warn *)
 module type T = S with module type U = V
 let after = 0
 (* expect: after *)
@@ -239,7 +226,6 @@ let after = 0
 (* expect: after *)
 
 (* case: modtype.of-in-constraint *)
-(* known: `module type of` in a constraint warns *)
 module M : module type of List = List
 let after = 0
 (* expect: after *)
@@ -250,7 +236,6 @@ let after = 0
 (* expect: after *)
 
 (* case: open.path *)
-(* known: an `open` not ended by `;;` hides the `open` on the next line *)
 open List
 open Stdlib.Printf
 let x = 1
@@ -267,20 +252,17 @@ end
 (* expect open: List *)
 
 (* case: open.bang *)
-(* known: `open!` is not read *)
 open! List
 let x = 1
 (* expect: x *)
 (* expect open: List *)
 
 (* case: open.struct *)
-(* known: `open struct ... end` is recorded as an open of `struct`, and its values are not read *)
 open struct let x = 1 end
 let y = 2
 (* expect: x y *)
 
 (* case: open.functor-application *)
-(* known: `open F (X)` is recorded as an open of `F` *)
 open Set.Make (String)
 let y = 2
 (* expect: y *)
@@ -292,13 +274,11 @@ let x = 1
 (* expect include: List *)
 
 (* case: include.struct *)
-(* known: `include struct ... end` is recorded as an include of `struct`, and its values are not read *)
 include struct let x = 1 end
 let y = 2
 (* expect: x y *)
 
 (* case: include.functor-application *)
-(* known: `include F (X)` is recorded as an include of `F` *)
 include Set.Make (String)
 let y = 2
 (* expect: y *)
