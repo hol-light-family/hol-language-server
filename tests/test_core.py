@@ -269,6 +269,12 @@ def test_module_rec_inside_module_rec_keeps_both_ands():
     ("(* a *) let x = 1\n(* b *) (* c *) open M\nlet y = 2\n", ["x", "y"]),
     # Indented deeper than the item, it stays inside it, as without the comment.
     ("let x = 1\n  (* note *) let y = 2\n", ["x"]),
+    # A comment spanning lines counts from the line it starts.
+    ("let x = 1\n(* a\n*) let y = 2\n", ["x", "y"]),
+    ("let x = 1\n(* a\n   b *) (* c\n *) let y = 2\n", ["x", "y"]),
+    ("let x = 1\n  (* a\n*) let y = 2\n", ["x"]),
+    # A comment after code on its line starts no line, as the code would not.
+    ("let x = 1 (* a\n*) let y = 2\n", ["x"]),
 ])
 def test_an_item_may_follow_a_comment_on_its_line(text: str, names: list[str]):
     assert [d.name for d in parse_text(text, "x.ml", CustomCommands()).definitions] == names

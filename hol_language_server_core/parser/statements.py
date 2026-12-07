@@ -105,6 +105,9 @@ class Parser(Lexer):
         pattern = _SKIP_RE[search_module_end]
         pos = self.pos
         begin_level = 0
+        # The end and indent of the last comment met that starts its line,
+        # so that an item after a comment spanning lines still starts a line.
+        lead: tuple[int, int] | None = None
         while True:
             m = pattern.search(self.text, pos)
             if m is None:
@@ -115,8 +118,11 @@ class Parser(Lexer):
                 # A character literal.
                 continue
             if tok == "(*":
+                indent = self._line_indent(m.start(), lead)
                 self._parse_comment(m.start())
                 pos = self.pos
+                if indent is not None:
+                    lead = (pos, indent)
             elif tok == '"':
                 self._parse_string(m.start())
                 pos = self.pos
@@ -129,7 +135,7 @@ class Parser(Lexer):
             elif tok in _BLOCK_OPENERS:
                 begin_level += 1
             elif tok in ("let", "open", "include"):
-                indent = self._line_indent(m.start())
+                indent = self._line_indent(m.start(), lead)
                 if (
                     not begin_level
                     and indent is not None
@@ -155,7 +161,7 @@ class Parser(Lexer):
                 if before.endswith("("):
                     continue
                 if re.search(r"\blet$", before):
-                    indent = self._line_indent(window + len(before) - 3)
+                    indent = self._line_indent(window + len(before) - 3, lead)
                     if begin_level or indent is None or indent > item_indent:
                         continue
                 self.pos = m.start()
@@ -166,18 +172,24 @@ class Parser(Lexer):
                 return
         self.pos = len(self.text)
 
-    def _line_indent(self, pos: int) -> int | None:
-        """The column of the first character of pos's line, when only blanks and closed comments precede pos on it; else None."""
+    def _line_indent(self, pos: int, lead: tuple[int, int] | None = None) -> int | None:
+        """The column of the first character of pos's line, when only blanks and closed comments precede pos on it; else None.
+
+        `lead` is the end and indent of a comment that starts its line. When it
+        ends on pos's line, after an earlier one, its line's indent is pos's.
+        """
         line_start = self.text.rfind("\n", 0, pos) + 1
-        first: int | None = None
+        indent: int | None = None
         p = line_start
+        if lead is not None and line_start < lead[0] <= pos:
+            p, indent = lead
         while True:
             while p < pos and self.text[p].isspace():
                 p += 1
-            if first is None:
-                first = p
+            if indent is None:
+                indent = p - line_start
             if p == pos:
-                return first - line_start
+                return indent
             if not self.text.startswith("(*", p):
                 return None
             p, closed = comment_end(self.text, p)
