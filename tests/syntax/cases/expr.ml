@@ -88,6 +88,19 @@ let f (module X : S with type t = int) = X.x
 let x = 1 ;; x + 1 ;; let y = 2
 (* expect: x y *)
 
+(* case: items.expression-let-open *)
+let x = 1 ;; let open List in let z = length [] in ignore z ;; let y = 2
+(* expect: x y *)
+
+(* case: items.expression-let-module *)
+(* known: the module of a `let module` item is read as a module of the file, with its values *)
+let x = 1 ;; let module M = struct let z = 1 end in M.z ;; let y = 2
+(* expect: x y *)
+
+(* case: items.expression-let-exception *)
+let x = 1 ;; let exception E in raise E ;; let y = 2
+(* expect: x y *)
+
 (* case: items.no-separators *)
 let f x =
   match x with
