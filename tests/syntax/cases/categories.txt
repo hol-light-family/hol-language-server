@@ -164,6 +164,9 @@ finds the item after them.
 # modules.html: module-items
 - items.separators-leading: module-items ::= { ;; } definition ...
 - items.expression: module-items ::= ... ;; expr ...
+- items.expression-let-open: an item expression ;; let open module-path in expr
+- items.expression-let-module: an item expression ;; let module module-name = module-expr in expr
+- items.expression-let-exception: an item expression ;; let exception constr-decl in expr
 - items.no-separators: module-items ::= definition definition, with no ;;
 - items.let-in-first-column: a let ... in starting a line inside a definition
 - items.indented-item: definitions indented past the first column

@@ -19,7 +19,6 @@ let f x : int = x
 (* expect: f *)
 
 (* case: let.coercion *)
-(* known: `:>` after the parameters is not read, so the binding is skipped with a warning *)
 let f x :> [ `A | `B ] = x
 (* expect: f *)
 
@@ -64,17 +63,14 @@ let f ?x:y () = y
 (* expect: f *)
 
 (* case: parameter.optional-pattern-default *)
-(* known: a `?x:(pattern = default)` parameter is not read *)
 let f ?x:((a, b) = (1, 2)) () = a + b
 (* expect: f *)
 
 (* case: parameter.locally-abstract *)
-(* known: `(type t)` parameters are not read *)
 let f (type t) (x : t) = x
 (* expect: f *)
 
 (* case: parameter.locally-abstract-many *)
-(* known: `(type t)` parameters are not read *)
 let f (type a b) (x : a) (y : b) = x
 (* expect: f *)
 
@@ -90,6 +86,19 @@ let f (module X : S with type t = int) = X.x
 (* case: items.expression *)
 ;; print_endline "a";;
 let x = 1 ;; x + 1 ;; let y = 2
+(* expect: x y *)
+
+(* case: items.expression-let-open *)
+let x = 1 ;; let open List in let z = length [] in ignore z ;; let y = 2
+(* expect: x y *)
+
+(* case: items.expression-let-module *)
+(* known: the module of a `let module` item is read as a module of the file, with its values *)
+let x = 1 ;; let module M = struct let z = 1 end in M.z ;; let y = 2
+(* expect: x y *)
+
+(* case: items.expression-let-exception *)
+let x = 1 ;; let exception E in raise E ;; let y = 2
 (* expect: x y *)
 
 (* case: items.no-separators *)
@@ -213,7 +222,6 @@ let y = (x : t :> u)
 (* expect: y *)
 
 (* case: letop.define *)
-(* known: binding operators such as `( let* )` are not read as operator names *)
 let ( let* ) o f = Option.bind o f
 let ( and* ) a b = (a, b)
 (* expect: let* and* *)

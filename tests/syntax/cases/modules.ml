@@ -313,7 +313,6 @@ let x = 1
 (* expect: x *)
 
 (* case: attribute.infix *)
-(* known: `let[@attr]` is not read *)
 let[@inline] f x = x
 (* expect: f *)
 
@@ -332,7 +331,6 @@ let y = 2
 (* expect: y *)
 
 (* case: extension.infix-let *)
-(* known: `let%ext` warns *)
 let%ext x = 1
 let y = 2
 (* expect: y *)

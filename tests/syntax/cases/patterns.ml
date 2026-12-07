@@ -17,19 +17,16 @@ let y = 2
 (* expect: y *)
 
 (* case: patterns.constant *)
-(* known: a constant pattern warns *)
 let 1 = 1
 let y = 2
 (* expect: y *)
 
 (* case: patterns.char-range *)
-(* known: a character range pattern warns *)
 let 'a' .. 'z' = 'b'
 let y = 2
 (* expect: y *)
 
 (* case: patterns.alias *)
-(* known: the name after `as` is not recorded *)
 let (a, b) as p = (1, 2)
 (* expect: a b p *)
 
@@ -62,7 +59,6 @@ let Some (a, b) = Some (1, 2)
 (* expect: a b *)
 
 (* case: patterns.constructor-type +hol *)
-(* known: `C (type a) (x : a)` is not read; HOL Light reads it as a function `C` *)
 let C (type a) (x : a) = c
 (* expect: C *)
 
@@ -72,7 +68,7 @@ let `A x = `A 1
 (* expect: x *)
 
 (* case: patterns.typeconstr *)
-(* known: `#t` patterns are not read *)
+(* known: a backquote opens a HOL term, so the tag on the right is read as a term *)
 let (#t as v) = `A
 (* expect: v *)
 
@@ -113,22 +109,18 @@ let [| a; b |] = [| 1; 2 |]
 (* expect: a b *)
 
 (* case: patterns.lazy *)
-(* known: `lazy` is read as the name *)
 let lazy x = lazy 1
 (* expect: x *)
 
 (* case: patterns.local-open *)
-(* known: `M.(p)` is read as a name `M.` *)
 let M.(C w) = M.(C 1)
 (* expect: w *)
 
 (* case: patterns.local-open-list *)
-(* known: `M.[p]` is read as a name `M.` *)
 let M.[w] = [1]
 (* expect: w *)
 
 (* case: patterns.labeled-tuple *)
-(* known: labeled tuple patterns `~x, ~y` are not read *)
 let ~x, ~y = ~x:1, ~y:2
 (* expect: x y *)
 
@@ -175,7 +167,6 @@ let s : Set.Make(String).t = S.empty
 (* expect: s *)
 
 (* case: types.alias *)
-(* known: `as 'a` in a type is not read *)
 let f : ('a -> 'a as 'b) = fun x -> x
 (* expect: f *)
 
