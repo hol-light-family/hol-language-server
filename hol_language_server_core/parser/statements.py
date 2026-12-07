@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 
 from hol_language_server_core.parser.lexer import (OCAML_KEYWORDS, Lexer, LexerState, ParserError, Token, TokenType,
-                                                   end_position, line_number)
+                                                   comment_end, end_position, line_number)
 from hol_language_server_core.parser.model import (CustomCommands, Definition, DefinitionType, Dependency, LoadPath,
                                                    Module, OpenDecl, ParseResult)
 from hol_language_server_core.parser.terms import declared_infixes, term_constants
@@ -17,6 +17,8 @@ logger = logging.getLogger(__name__)
 
 _OPEN_BRACKETS = ("(", "[", "[|", "{")
 _CLOSE_BRACKETS = (")", "]", "|]", "}")
+# Keywords whose block an `end` closes.
+_BLOCK_OPENERS = ("begin", "struct", "sig", "object")
 
 
 def parse_text(text: str, file_path: str, custom: CustomCommands,
@@ -26,7 +28,7 @@ def parse_text(text: str, file_path: str, custom: CustomCommands,
 
 
 def _skip_re(search_module_end: bool) -> re.Pattern[str]:
-    words = "module|begin|end|let" if search_module_end else "module|let"
+    words = "module|begin|struct|sig|object|end|let|open|include" if search_module_end else "module|let|open|include"
     return re.compile(
         CHAR_LITERAL + r"|\(\*|" + QUOTED_STRING_OPEN + r'|["`]|;;+|\b(?:' + words + r")\b"
     )
@@ -93,15 +95,19 @@ class Parser(Lexer):
 
         # With search_module_end, `end` tokens closing a module expression
         # are honored. Some modules hold no `;;`, and `end` is not always
-        # followed by `;;`. Only `begin`/`end` pairs count: other `end`
-        # closers (`sig`, `struct`, `object`) may hold `;;` and are skipped.
-        # A `let` starting a line, indented no deeper than the current item,
-        # and not opening a `let ... in` expression starts the next item.
+        # followed by `;;`. A `begin`, `struct`, `sig` or `object` met while
+        # skipping opens a block its `end` closes.
+        # A `let`, `open` or `include` starting a line, indented no deeper
+        # than the current item, and not opening a `let ... in` expression,
+        # starts the next item.
         # Items are often not separated by `;;` inside modules (the kernel
         # in HOL Light's fusion.ml) and sometimes at the top level.
         pattern = _SKIP_RE[search_module_end]
         pos = self.pos
         begin_level = 0
+        # The end and indent of the last comment met that starts its line,
+        # so that an item after a comment spanning lines still starts a line.
+        lead: tuple[int, int] | None = None
         while True:
             m = pattern.search(self.text, pos)
             if m is None:
@@ -112,8 +118,11 @@ class Parser(Lexer):
                 # A character literal.
                 continue
             if tok == "(*":
+                indent = self._line_indent(m.start(), lead)
                 self._parse_comment(m.start())
                 pos = self.pos
+                if indent is not None:
+                    lead = (pos, indent)
             elif tok == '"':
                 self._parse_string(m.start())
                 pos = self.pos
@@ -123,16 +132,15 @@ class Parser(Lexer):
             elif tok == "`":
                 self._parse_term(m.start())
                 pos = self.pos
-            elif tok == "begin":
+            elif tok in _BLOCK_OPENERS:
                 begin_level += 1
-            elif tok == "let":
-                # lastIndexOf('\n', m.index - 1): the newline at or before the token.
-                line_start = self.text.rfind("\n", 0, m.start()) + 1
+            elif tok in ("let", "open", "include"):
+                indent = self._line_indent(m.start(), lead)
                 if (
                     not begin_level
-                    and m.start() - line_start <= item_indent
-                    and not self.text[line_start:m.start()].strip()
-                    and not self._is_let_in_expression(m.start())
+                    and indent is not None
+                    and indent <= item_indent
+                    and (tok != "let" or not self._is_let_in_expression(m.start()))
                 ):
                     self.pos = m.start()
                     return
@@ -143,6 +151,19 @@ class Parser(Lexer):
                     self.pos = m.start()
                     return
             elif tok == "module":
+                # Not a first-class `(module M : S)`, and not `let module M =
+                # ... in` inside an expression. A `let module` starting a line
+                # at the item's depth is read as a module: HOL Light's
+                # impconv.ml defines its modules that way, and its code names
+                # their values by module (`Impconv.IMP_REWRITE_TAC`).
+                window = max(0, m.start() - 80)
+                before = self.text[window:m.start()].rstrip()
+                if before.endswith("("):
+                    continue
+                if re.search(r"\blet$", before):
+                    indent = self._line_indent(window + len(before) - 3, lead)
+                    if begin_level or indent is None or indent > item_indent:
+                        continue
                 self.pos = m.start()
                 return
             else:
@@ -150,6 +171,30 @@ class Parser(Lexer):
                 self.pos = pos
                 return
         self.pos = len(self.text)
+
+    def _line_indent(self, pos: int, lead: tuple[int, int] | None = None) -> int | None:
+        """The column of the first character of pos's line, when only blanks and closed comments precede pos on it; else None.
+
+        `lead` is the end and indent of a comment that starts its line. When it
+        ends on pos's line, after an earlier one, its line's indent is pos's.
+        """
+        line_start = self.text.rfind("\n", 0, pos) + 1
+        indent: int | None = None
+        p = line_start
+        if lead is not None and line_start < lead[0] <= pos:
+            p, indent = lead
+        while True:
+            while p < pos and self.text[p].isspace():
+                p += 1
+            if indent is None:
+                indent = p - line_start
+            if p == pos:
+                return indent
+            if not self.text.startswith("(*", p):
+                return None
+            p, closed = comment_end(self.text, p)
+            if not closed or p > pos:
+                return None
 
     def _is_let_in_expression(self, pos: int) -> bool:
         """Whether the `let` at pos closes with an `in` before `;;`."""
@@ -495,18 +540,50 @@ class Parser(Lexer):
                 self._parse_type_params()
             # should be [extended-module-path.]typeconst-name
             self._parse_extended_module_path()
-            self.expect("=")
+            self._expect_equals()
             self._parse_type()
             if self.match1("constraint"):
                 self._parse_type()
                 self.expect("=")
                 self._parse_type()
+        elif token.value == "module" and self.match1("type"):
+            self._parse_extended_module_path()
+            self._expect_equals()
+            self._parse_module_type()
         elif token.value == "module":
-            self.expect(TokenType.identifier)
-            self.expect("=")
+            self._parse_extended_module_path()
+            self._expect_equals()
             self._parse_extended_module_path()
         else:
             raise ParserError("type or module expected", token)
+
+    def _expect_equals(self) -> None:
+        """`=`, or `:=` in a destructive substitution."""
+        token = self.next_skip_comments()
+        if token.value not in ("=", ":="):
+            raise ParserError("= expected", token)
+
+    def _skip_block(self) -> None:
+        """After `struct`, `sig`, `object` or `begin`: skip to its `end`, consumed."""
+        depth = 1
+        while depth:
+            token = self.next_skip_comments()
+            if token.type == TokenType.eof:
+                return
+            if token.value in _BLOCK_OPENERS:
+                depth += 1
+            elif token.value == "end":
+                depth -= 1
+
+    def _parse_functor_parameters(self) -> None:
+        """Functor parameters, `(X : S)` or `()`, as many as there are."""
+        while self.match1("("):
+            if self.match1(")"):
+                continue
+            self.expect(TokenType.identifier)
+            self.expect(":")
+            self._parse_module_type()
+            self.expect(")")
 
     def _parse_module_type(self) -> None:
         """Parses module types. Currently, does not return anything."""
@@ -517,13 +594,18 @@ class Parser(Lexer):
             self.expect(")")
         elif token.value == "sig":
             self.next_token()
-            # Skip until `end`.
-            while True:
-                token = self.next_skip_comments()
-                if token.type == TokenType.eof or token.value == "end":
-                    break
+            self._skip_block()
         elif token.value == "functor":
-            raise ParserError("Functors are not supported", token)
+            self.next_token()
+            self._parse_functor_parameters()
+            self.expect("->")
+            self._parse_module_type()
+        elif token.value == "module":
+            # module type of M
+            self.next_token()
+            self.expect("type")
+            self.expect("of")
+            self._parse_extended_module_path()
         elif token.type == TokenType.identifier:
             self._parse_extended_module_path()
         else:
@@ -540,6 +622,11 @@ class Parser(Lexer):
         if token.value == "struct":
             return True
         if token.value == "(":
+            if self.peek_skip_comments().value == "val":
+                # Unpacking a first-class module.
+                self._skip_until(")")
+                self.expect(")")
+                return False
             inner = self._parse_module_expr()
             if inner:
                 # Closing ')' is not consumed (silently ignored after the end).
@@ -548,19 +635,18 @@ class Parser(Lexer):
                 self._parse_module_type()
             self.expect(")")
         elif token.value == "functor":
-            self.expect("(")
-            self.expect(TokenType.identifier)
-            self.expect(":")
-            self._parse_module_type()
-            self.expect(")")
+            self._parse_functor_parameters()
             self.expect("->")
             return self._parse_module_expr()
         elif token.type != TokenType.identifier:
             raise ParserError("Unsupported module expression", token)
-        if self.match1("("):
-            inner = self._parse_module_expr()
-            if inner:
-                return inner
+        # Applications, `F (X)`, `G ()`, or `F (struct ... end)`: no body of
+        # the module being defined.
+        while self.match1("("):
+            if self.match1(")"):
+                continue
+            if self._parse_module_expr():
+                self._skip_block()
             self.expect(")")
         return False
 
@@ -571,14 +657,10 @@ class Parser(Lexer):
             self.expect("=")
             self._parse_module_type()
             return None
+        self.match1("rec")
         name_token = self.expect(TokenType.identifier)
+        self._parse_functor_parameters()
         token = self.next_skip_comments()
-        if token.value == "(":
-            self.expect(TokenType.identifier)
-            self.expect(":")
-            self._parse_module_type()
-            self.expect(")")
-            token = self.next_skip_comments()
         if token.value == ":":
             self._parse_module_type()
             token = self.next_skip_comments()
@@ -601,7 +683,7 @@ class Parser(Lexer):
             if token.type == TokenType.eof or token.type == TokenType.statement_separator:
                 break
             value = token.value or ""
-            if value in _OPEN_BRACKETS or value in ("begin", "struct", "sig", "object"):
+            if value in _OPEN_BRACKETS or value in _BLOCK_OPENERS:
                 depth += 1
             elif value in _CLOSE_BRACKETS or value == "end":
                 depth -= 1
@@ -618,7 +700,7 @@ class Parser(Lexer):
         return result
 
     def _add_definition(self, uri: str, definitions: list[Definition],
-                        module_stack: list[Module], name: str, def_type: DefinitionType,
+                        module_stack: list[Module | None], name: str, def_type: DefinitionType,
                         content: str, offset: int, position: Position) -> None:
         module = module_stack[-1] if module_stack else None
         definitions.append(
@@ -639,7 +721,7 @@ class Parser(Lexer):
             self._constants.append(found)
 
     def _parse_binding(self, uri: str, definitions: list[Definition],
-                       module_stack: list[Module]) -> None:
+                       module_stack: list[Module | None]) -> None:
         """Classifies one binding of the current `let`."""
         lhs = self._parse_let_binding_lhs()
         # `let R_RULES, R_INDUCT, R_CASES = new_inductive_definition `...``.
@@ -734,7 +816,7 @@ class Parser(Lexer):
                                  name, DefinitionType.other, binding.type, pos, position)
 
     def _parse_let_statement(self, uri: str, definitions: list[Definition],
-                             module_stack: list[Module]) -> None:
+                             module_stack: list[Module | None]) -> None:
         """`let` is already consumed. Records the bindings it defines."""
         if (self.peek().value or "").startswith("%"):
             # An extension node, `let%ext`: its meaning is up to a preprocessor.
@@ -811,7 +893,13 @@ class Parser(Lexer):
         definitions: list[Definition] = []
         dependencies: list[Dependency] = []
         modules: list[Module] = []
-        module_stack: list[Module] = []
+        # The modules being read, innermost last. `open struct` and `include
+        # struct` push the enclosing module again (None at the top level):
+        # their values belong to it.
+        module_stack: list[Module | None] = []
+        # Depths of the open `module rec` statements: an `and` at one of them
+        # starts the next module.
+        recursive_depths: set[int] = set()
 
         # Imports sit anywhere in a statement (`then loads "x"`), so they get their own scan.
         load_path_updates = self._scan_imports(dependencies)
@@ -827,10 +915,15 @@ class Parser(Lexer):
             statement_value = statement_token.value or ""
             first_definition = len(definitions)
 
+            if statement_value == "module" and self.peek_skip_comments().value == "rec":
+                recursive_depths.add(len(module_stack))
+            elif statement_value not in ("and", "end"):
+                recursive_depths.discard(len(module_stack))
+
             try:
                 if statement_value == "let":
                     self._parse_let_statement(uri, definitions, module_stack)
-                elif statement_value == "module":
+                elif statement_value == "module" or (statement_value == "and" and len(module_stack) in recursive_depths):
                     module_name_token = self._parse_module_definition()
                     if module_name_token is not None:
                         pos = module_name_token.start_pos
@@ -849,24 +942,32 @@ class Parser(Lexer):
                 elif statement_value == "end":
                     if module_stack:
                         module = module_stack.pop()
-                        module.end = statement_token.end_pos
-                        module.end_position = statement_token.get_end_position(self._line_starts)
+                        if module is not None and module not in module_stack:
+                            module.end = statement_token.end_pos
+                            module.end_position = statement_token.get_end_position(self._line_starts)
                     else:
                         self._report("Unexpected end", statement_token, uri)
                     # Some `end` tokens are not followed by `;;`.
                     continue
                 elif statement_value in ("open", "include"):
+                    self.match1("!")
+                    if self.match1("struct"):
+                        # Its values belong to the enclosing module.
+                        module_stack.append(module_stack[-1] if module_stack else None)
+                        continue
                     name_token = self.expect(TokenType.identifier)
-                    module = module_stack[-1] if module_stack else global_module
-                    decl = OpenDecl(
-                        name_token.get_value(self.text),
-                        statement_token.start_pos,
-                        name_token.end_pos,
-                    )
-                    if statement_value == "include":
-                        module.include_decls.append(decl)
-                    else:
-                        module.open_decls.append(decl)
+                    # A functor application, `open F (X)`, opens no module path.
+                    if self.peek_skip_comments().value != "(":
+                        module = (module_stack[-1] if module_stack else None) or global_module
+                        decl = OpenDecl(
+                            name_token.get_value(self.text),
+                            statement_token.start_pos,
+                            name_token.end_pos,
+                        )
+                        if statement_value == "include":
+                            module.include_decls.append(decl)
+                        else:
+                            module.open_decls.append(decl)
             except ParserError as err:
                 self._report(f"Error: {err}", err.token, uri)
 
@@ -886,8 +987,10 @@ class Parser(Lexer):
                     found.source_end = end
                     found.source_range = source_range
 
-        if module_stack:
-            for mod in module_stack:
+        unclosed: list[Module] = []
+        for mod in module_stack:
+            if mod is not None and mod not in unclosed:
+                unclosed.append(mod)
                 self._report(f"Unclosed module: {mod.name}", mod.start, uri)
 
         return ParseResult(definitions, modules, dependencies, global_module, self._constants, load_path_updates)

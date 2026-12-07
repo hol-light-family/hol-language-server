@@ -247,6 +247,38 @@ def test_raw_identifiers_are_names_not_keywords():
     assert [d.name for d in result.definitions] == ["f", "match"]
 
 
+def test_a_let_module_starting_a_line_is_a_module():
+    # HOL Light's impconv.ml defines its modules this way and names their
+    # values by module; one inside an expression is local.
+    text = "let f =\nlet module M = struct let a = 1 end in\nM.a;;\nlet g = let module N = struct let b = 1 end in N.b;;\n"
+    result = parse_text(text, "x.ml", CustomCommands())
+    assert [d.full_name for d in result.definitions] == ["f", "M.a", "g"]
+    assert [m.full_name for m in result.modules] == ["M"]
+
+
+def test_module_rec_inside_module_rec_keeps_both_ands():
+    text = ("module rec A : S = struct\n  module rec C : S = struct let c = 1 end\n"
+            "  and D : S = struct let d = 1 end\nend\nand B : S = struct let b = 1 end\n")
+    result = parse_text(text, "x.ml", CustomCommands())
+    assert [m.full_name for m in result.modules] == ["A", "A.C", "A.D", "B"]
+
+
+@pytest.mark.parametrize(("text", "names"), [
+    # A comment before a `let` on its line does not hide the item.
+    ("let x = 1\n(* note *) let y = 2\n", ["x", "y"]),
+    ("(* a *) let x = 1\n(* b *) (* c *) open M\nlet y = 2\n", ["x", "y"]),
+    # Indented deeper than the item, it stays inside it, as without the comment.
+    ("let x = 1\n  (* note *) let y = 2\n", ["x"]),
+    # A comment spanning lines counts from the line it starts.
+    ("let x = 1\n(* a\n*) let y = 2\n", ["x", "y"]),
+    ("let x = 1\n(* a\n   b *) (* c\n *) let y = 2\n", ["x", "y"]),
+    ("let x = 1\n  (* a\n*) let y = 2\n", ["x"]),
+    # A comment after code on its line starts no line, as the code would not.
+    ("let x = 1 (* a\n*) let y = 2\n", ["x"]),
+])
+def test_an_item_may_follow_a_comment_on_its_line(text: str, names: list[str]):
+    assert [d.name for d in parse_text(text, "x.ml", CustomCommands()).definitions] == names
+
 def test_parser_warns_about_what_it_skips(caplog: pytest.LogCaptureFixture):
     with caplog.at_level(logging.WARNING, logger="hol_language_server_core.parser"):
         parse_text("open 5;;\n", "x.ml", CustomCommands())

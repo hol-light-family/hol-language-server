@@ -75,7 +75,6 @@ let f (type a b) (x : a) (y : b) = x
 (* expect: f *)
 
 (* case: parameter.module *)
-(* known: a `(module X : S)` parameter is not read, and starts a module definition *)
 let f (module X : S with type t = int) = X.x
 (* expect: f *)
 
@@ -93,7 +92,6 @@ let x = 1 ;; let open List in let z = length [] in ignore z ;; let y = 2
 (* expect: x y *)
 
 (* case: items.expression-let-module *)
-(* known: the module of a `let module` item is read as a module of the file, with its values *)
 let x = 1 ;; let module M = struct let z = 1 end in M.z ;; let y = 2
 (* expect: x y *)
 
@@ -157,7 +155,6 @@ let x = let open List in length []
 (* expect: x *)
 
 (* case: expr.let-module *)
-(* known: `let module M = struct ... end in` is read as a module of the file, with its values *)
 let x = let module M = struct let z = 1 end in M.z
 let y = 2
 (* expect: x y *)
@@ -213,7 +210,6 @@ let o = new c
 (* expect: o *)
 
 (* case: expr.first-class-module *)
-(* known: `(module M : S)` in an expression is read as a module definition, which warns *)
 let m = (module M : S)
 (* expect: m *)
 
