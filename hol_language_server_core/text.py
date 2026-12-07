@@ -17,9 +17,11 @@ CHAR_LITERAL = (
 )
 
 # The opening of an OCaml quoted string, such as `{|` or `{id|`.
-QUOTED_STRING_OPEN = r"\{[a-z_]*\|"
+# `{%ext|` and `{%%ext id|` open quoted extensions, read like quoted strings.
+_QUOTED_EXTENSION = r"(?:%%?[A-Za-z_][\w'.]*\s*)?"
+QUOTED_STRING_OPEN = r"\{" + _QUOTED_EXTENSION + r"[a-z_]*\|"
 # A whole one, up to the end of the text if it is not closed. Nothing escapes in it.
-QUOTED_STRING = r"\{(?P<quote_id>[a-z_]*)\|[\s\S]*?(?:(?P<quote_close>\|(?P=quote_id)\})|\Z)"
+QUOTED_STRING = r"\{" + _QUOTED_EXTENSION + r"(?P<quote_id>[a-z_]*)\|[\s\S]*?(?:(?P<quote_close>\|(?P=quote_id)\})|\Z)"
 
 
 @dataclass(frozen=True)

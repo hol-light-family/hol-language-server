@@ -578,11 +578,11 @@ class Parser(Lexer):
             self._skip_while_eq("(")
             if self._inductive_re.match(self.next_skip_comments().value or ""):
                 self._skip_while_eq("(")
-                self._add_constants(uri, lhs[0].name_token.get_value(self.text),
+                self._add_constants(uri, lhs[0].name_token.get_name(self.text),
                                     self.next_skip_comments(), True)
         self.reset_state(state)
         if len(lhs) == 1 and self.next_skip_comments().value == "=":
-            name = lhs[0].name_token.get_value(self.text)
+            name = lhs[0].name_token.get_name(self.text)
             pos = lhs[0].name_token.start_pos
             position = lhs[0].name_token.get_start_position(self._line_starts)
             self._skip_while_eq("(")
@@ -657,7 +657,7 @@ class Parser(Lexer):
                 self._report(f"Unparsed definition(2): {name}", pos, uri)
         # Default case.
         for binding in lhs:
-            name = binding.name_token.get_value(self.text)
+            name = binding.name_token.get_name(self.text)
             pos = binding.name_token.start_pos
             position = binding.name_token.get_start_position(self._line_starts)
             self._add_definition(uri, definitions, module_stack,

@@ -229,6 +229,24 @@ def test_definitions_in_comments_are_not_detected():
     assert [d.name for d in result.definitions] == ["a", "b"]
 
 
+@pytest.mark.parametrize(("text", "names"), [
+    # A string closed on its line hides a comment end, as in OCaml.
+    ('(* "*)" *) let x = 1;;\n', ["x"]),
+    # An unclosed one, as in a file being edited, hides nothing.
+    ('(* needs "a.ml *)\nlet x = 1;;\n', ["x"]),
+    # One that spans lines counts as unclosed: unlike OCaml, a `*)` after it ends the comment.
+    ('(* "two\nlines *) let x = 1;;\n', ["x"]),
+])
+def test_strings_in_comments_count_when_closed_on_their_line(text: str, names: list[str]):
+    assert [d.name for d in parse_text(text, "x.ml", CustomCommands()).definitions] == names
+
+
+def test_raw_identifiers_are_names_not_keywords():
+    # `\#and` as a parameter does not start a second binding.
+    result = parse_text("let f \\#and = \\#and + 1\nlet \\#match = 2\n", "x.ml", CustomCommands())
+    assert [d.name for d in result.definitions] == ["f", "match"]
+
+
 def test_parser_warns_about_what_it_skips(caplog: pytest.LogCaptureFixture):
     with caplog.at_level(logging.WARNING, logger="hol_language_server_core.parser"):
         parse_text("open 5;;\n", "x.ml", CustomCommands())
