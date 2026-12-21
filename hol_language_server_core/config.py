@@ -1,6 +1,7 @@
 """Settings: the non-REPL options of vscode-hol-light, as server flags."""
 
 import argparse
+import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -31,11 +32,14 @@ class Settings:
     index_workspace: bool = False
     # The project's own import, theorem and definition commands.
     custom_commands: CustomCommands = field(default_factory=CustomCommands)
+    # A JSON file of loads the sources do not write (see read_extra_dependencies).
+    extra_dependencies: str = ""
 
 
 # The editor settings and the type each must have.
 _OPTION_TYPES = {"path": str, "rootPaths": list, "autoIndex": bool, "indexWorkspace": bool,
-                 "customImports": list, "customTheorems": list, "customDefinitions": list}
+                 "customImports": list, "customTheorems": list, "customDefinitions": list,
+                 "extraDependencies": str}
 
 # A command name is an OCaml identifier, since the parser matches it as one.
 _COMMAND_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_']*")
@@ -93,6 +97,8 @@ def parse_settings(argv: list[str] | None, description: str | None) -> tuple[Set
                         help="a command that proves a theorem like `prove` (repeatable)")
     parser.add_argument("--custom-definition", action="append", default=[],
                         help="a command that defines a constant like `new_definition` (repeatable)")
+    parser.add_argument("--extra-dependencies", default="",
+                        help="a JSON file of files each file loads without saying so")
     args = parser.parse_args(argv)
     settings = default_settings()
     settings.hol_path = args.hol_path or os.environ.get("HOL_LIGHT_DIR", "")
@@ -104,6 +110,7 @@ def parse_settings(argv: list[str] | None, description: str | None) -> tuple[Set
     else:
         settings.load_path = split_load_path(os.environ.get("HOLLIGHT_LOAD_PATH", ""))
     settings.index_workspace = not args.no_index_workspace
+    settings.extra_dependencies = args.extra_dependencies
     settings.custom_commands = CustomCommands(
         imports=_command_names(args.custom_import, "--custom-import"),
         theorems=_command_names(args.custom_theorem, "--custom-theorem"),
@@ -135,6 +142,7 @@ def settings_from_options(options: object, base: Settings) -> Settings:
         workspace=base.workspace,
         auto_index=options.get("autoIndex", base.auto_index),
         index_workspace=options.get("indexWorkspace", base.index_workspace),
+        extra_dependencies=options.get("extraDependencies", base.extra_dependencies),
         custom_commands=CustomCommands(
             imports=_command_names(options.get("customImports", base.custom_commands.imports),
                                    "hol-light setting customImports"),
@@ -144,6 +152,47 @@ def settings_from_options(options: object, base: Settings) -> Settings:
                                        "hol-light setting customDefinitions"),
         ),
     )
+
+
+def _dependency_path(path: object, where: str, base: str, hol_path: str) -> str:
+    if not isinstance(path, str) or not path:
+        raise ValueError(f"{where}: {path!r} is not a file name")
+    expanded = util.hol_expand_directory(path, hol_path)
+    return os.path.normpath(os.path.join(base, expanded))
+
+
+def read_extra_dependencies(settings: Settings) -> dict[str, list[str]]:
+    """The loads of the extra dependencies file, by loading file: absolute,
+    normalized paths.
+
+    The file is a JSON object from a file to the files it loads before its
+    first statement, in order, as if it began with `needs` of each:
+    `{"b.ml": ["a.ml"]}`. It is for projects whose files depend on files
+    they do not load, because a build script loads them first. Names are
+    relative to the workspace; an initial `$/` is the HOL Light directory.
+    Empty when no file is set. Raises ValueError on a file that cannot be
+    read or is not such an object."""
+    if not settings.extra_dependencies:
+        return {}
+    # Absolute, so the names match the absolute paths files are indexed under.
+    workspace = os.path.abspath(settings.workspace)
+    source = os.path.join(workspace, settings.extra_dependencies)
+    try:
+        with open(source, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as err:
+        raise ValueError(f"Extra dependencies {source}: {err}") from err
+    if not isinstance(data, dict):
+        raise ValueError(f"Extra dependencies {source}: not a JSON object")
+    result: dict[str, list[str]] = {}
+    for loader, loads in data.items():
+        where = f"Extra dependencies {source}, {loader!r}"
+        if not isinstance(loads, list):
+            raise ValueError(f"{where}: not a list of file names")
+        key = _dependency_path(loader, f"Extra dependencies {source}", workspace, settings.hol_path)
+        result.setdefault(key, []).extend(
+            _dependency_path(path, where, workspace, settings.hol_path) for path in loads)
+    return result
 
 
 def expand_root_paths(settings: Settings) -> list[str]:

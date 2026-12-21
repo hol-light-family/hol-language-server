@@ -20,10 +20,18 @@ logger = logging.getLogger(__name__)
 HOL_LIGHT_BASE_SKIP = re.compile(r"^(?:bignum_num|database|make|pa_j|update_database)")
 
 
+def _extra_key(path: str) -> str:
+    """A file as the extra dependencies are looked up: the same file through
+    a link, or with other letter case where case does not count, is one key."""
+    return os.path.normcase(os.path.realpath(path))
+
+
 class Dependency:
-    def __init__(self, dep: ParsedDependency, path: str | None = None) -> None:
+    def __init__(self, dep: ParsedDependency, path: str | None = None, extra: bool = False) -> None:
         self._dep = dep
         self.path = path
+        # From the extra dependencies, not from the source.
+        self.extra = extra
 
     @property
     def parsed(self) -> ParsedDependency:
@@ -125,6 +133,9 @@ class _ParsedDocument:
 
 class Database:
     def __init__(self) -> None:
+        # Loads the sources do not write, by loading file (normalized paths):
+        # read as loads before the file's first statement.
+        self.extra_dependencies: dict[str, list[str]] = {}
         # Base HOL Light files: every other file is assumed to depend on them.
         self._base_hol_light_files: set[str] = set()
         # Information about all indexed files.
@@ -193,6 +204,27 @@ class Database:
                 return dep
         return None
 
+    def set_extra_dependencies(self, extra: dict[str, list[str]]) -> None:
+        """Set the extra loads. Files already indexed get them at their next
+        indexing, so set them before indexing."""
+        self.extra_dependencies = {_extra_key(loader): loads for loader, loads in extra.items()}
+        self._invalidate_caches()
+
+    def _extra_paths(self, file_path: str) -> list[str]:
+        """The file's extra loads whose files exist. One that does not exist
+        is left out: it has no place in the source to warn at."""
+        extra = self.extra_dependencies.get(_extra_key(file_path)) if self.extra_dependencies else None
+        return [path for path in extra or [] if util.file_exists(path, False)]
+
+    def _with_extra(self, file_path: str, deps: list[Dependency]) -> list[Dependency]:
+        """The file's extra loads, then its own loads (without extra ones)."""
+        start = Position(0, 0)
+        return [
+            *(Dependency(ParsedDependency(path, False, Range(start, start)), path, extra=True)
+              for path in self._extra_paths(file_path)),
+            *(dep for dep in deps if not dep.extra),
+        ]
+
     def _add_to_index(self, file_path: str, result: ParseResult, deps: list[Dependency],
                       mtime: float | None, astral: dict[int, str]) -> None:
         self._remove_from_index(file_path)
@@ -240,12 +272,12 @@ class Database:
             if root_paths is None:
                 deps = []
             else:
-                deps = _resolve_dependencies(
+                deps = self._with_extra(file_path, _resolve_dependencies(
                     result.dependencies,
                     hol_path,
                     os.path.dirname(file_path),
                     root_paths,
-                )
+                ))
             self._add_to_index(file_path, result, deps, mtime, astral_lines(text))
             return True, deps
         if file is None:
@@ -258,12 +290,18 @@ class Database:
         """Resolve again the loads of an unchanged file whose targets are not
         there: one may have been deleted, or a missing one created."""
         for dep in file.dependencies:
-            if dep.path is not None and util.file_exists(dep.path, False):
+            if dep.extra or (dep.path is not None and util.file_exists(dep.path, False)):
                 continue
             path = _resolve_dependency_path(dep.parsed, hol_path, os.path.dirname(file_path), root_paths)
             if path != dep.path:
                 dep.path = path
                 self._invalidate_caches()
+        # Extra loads are taken again: one whose file is gone is left out, not
+        # missing, and one whose file was created comes in.
+        deps = self._with_extra(file_path, file.dependencies)
+        if [dep.path for dep in deps if dep.extra] != [dep.path for dep in file.dependencies if dep.extra]:
+            file.dependencies = deps
+            self._invalidate_caches()
 
     def _add_closure(self, file_path: str, visited: set[str]) -> None:
         if file_path in visited and file_path not in self._base_hol_light_files:
@@ -532,19 +570,24 @@ class Database:
         old_names = [dep.name for dep in old_file.dependencies] if old_file is not None else []
         old_load_paths = [path for _, path in old_file.load_path_updates] if old_file is not None else []
         same_load_paths = old_load_paths == [path for _, path in result.load_path_updates]
-        if not full_index and same_load_paths and not util.difference(doc_dep_names.keys(), old_names):
+        # An extra load not indexed yet (its file was just created, say) is
+        # indexed like a new `needs`, below.
+        extra_known = all(path in self._file_index for path in self._extra_paths(doc_path))
+        if (not full_index and same_load_paths and extra_known
+                and not util.difference(doc_dep_names.keys(), old_names)):
             # No full indexing, no new dependency names, and no change to the
             # load path: update the index without resolving dependencies.
             file = self._file_index.get(doc_path)
-            deps = (
+            deps = self._with_extra(doc_path, (
                 [
                     Dependency(doc_dep_names[dep.name], dep.path)
                     for dep in file.dependencies
-                    if dep.name in doc_dep_names
+                    # Extra loads are added again, first.
+                    if dep.name in doc_dep_names and not dep.extra
                 ]
                 if file is not None
                 else []
-            )
+            ))
             self._add_to_index(doc_path, result, deps, None, document.astral_lines)
             return [dep for dep in deps if not dep.is_resolved]
         if DEBUG:
@@ -555,12 +598,12 @@ class Database:
         old_paths = util.filter_map(
             doc_file.dependencies if doc_file is not None else [], lambda dep: dep.path
         )
-        doc_deps = _resolve_dependencies(
+        doc_deps = self._with_extra(doc_path, _resolve_dependencies(
             result.dependencies,
             hol_path,
             os.path.dirname(doc_path),
             root_paths,
-        )
+        ))
         unresolved = [dep for dep in doc_deps if not dep.is_resolved]
         # A cyclic dependency on this document indexes it twice; cyclic
         # dependencies should be removed instead.

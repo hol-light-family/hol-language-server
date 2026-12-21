@@ -193,9 +193,12 @@ def create_server(service: HolLanguageService, settings: Settings,
         settings.auto_index = updated.auto_index
         settings.index_workspace = updated.index_workspace
         settings.custom_commands = updated.custom_commands
-        # Here rather than in initialized, so a bad directory or root path fails initialize.
+        settings.extra_dependencies = updated.extra_dependencies
+        # Here rather than in initialized, so a bad directory, root path, or
+        # extra dependencies file fails initialize.
         service.database.index_base_hol_light_files(settings.hol_path, settings.custom_commands)
         expand_root_paths(settings)
+        service.load_extra_dependencies()
 
     @server.feature(lsp.INITIALIZED)
     def on_initialized(ls: LanguageServer, params: lsp.InitializedParams) -> None:
