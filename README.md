@@ -28,6 +28,8 @@ If your project loads files from directories HOL Light finds through `load_path`
 
 If your project wraps `needs`, `prove` or `new_definition` in commands of its own, name them with `--custom-import`, `--custom-theorem` and `--custom-definition`.
 
+If your project's files use files they never load, because a build script loads them first, list those loads in a JSON file and name it with `--extra-dependencies`.
+
 Full flag reference: [docs/configuration.md](docs/configuration.md).
 
 ## Language server

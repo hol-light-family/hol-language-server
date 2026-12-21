@@ -27,6 +27,13 @@ The flags of the language server `hol-language-server`. Setup: [README](../READM
   - `--custom-definition NAME`: `let X = NAME ...` is a constant definition, like `new_definition`.
   - Without them, these definitions are read as plain values with no statement, and those loads are not followed.
   - Each name must be a plain OCaml name (letters, digits, `_`, `'`). Anything else stops the server.
+- `--extra-dependencies FILE`: a JSON file of loads that the sources do not write.
+  - Use it when a file uses definitions from files it never loads, because a build script loads them first. Flyspeck, for one, loads its files from a list in `build/build.hl`.
+  - The file is a JSON object from a file to the files it loads, in order: `{"b.ml": ["a.ml"]}` reads `b.ml` as if it began with `needs "a.ml";;`.
+  - Loads are followed: with `{"b.ml": ["a.ml"], "c.ml": ["b.ml"]}`, `c.ml` sees `a.ml` too. A load order is a chain, each file naming the one before it.
+  - Names, and the file itself, are relative to the workspace. An initial `$/` is the HOL Light directory. A load of a file that does not exist is left out, with a line in the server log.
+  - A file that cannot be read, or is not such an object, stops the server.
+  - Default: none. The core HOL Light files read without it.
 - `--no-index-workspace`: do not read every `.ml`/`.hl` file of the workspace at startup.
   - By default they are all read. A directory or file that cannot be read is skipped, with a line in the server log. Links to directories are followed, and a directory reached twice is read once, under its real path if it has one in the workspace.
   - Reading them matters: a file can use definitions it never loads itself, because the file that loads it loaded them first. Those are found only when the loading file was read.

@@ -7,7 +7,7 @@ import string
 from collections.abc import Callable
 
 from hol_language_server_core import util
-from hol_language_server_core.config import Settings, expand_root_paths
+from hol_language_server_core.config import Settings, expand_root_paths, read_extra_dependencies
 from hol_language_server_core.database import Database, Dependency
 from hol_language_server_core.parser import (OCAML_KEYWORDS, DEFINITION_TYPE_NAMES, Definition, DefinitionType,
                                              Module, Token, TokenType, skip_comments)
@@ -37,6 +37,8 @@ class HolLanguageService:
         self._settings = settings
         # Contents of documents open in an editor (they may differ from disk).
         self._overlays: dict[str, TextDoc] = {}
+        # The settings the extra dependencies were read with.
+        self._extra_key: tuple[str, str, str] | None = None
 
     @property
     def root_paths(self) -> list[str]:
@@ -63,8 +65,24 @@ class HolLanguageService:
             return file.astral_lines
         return self.get_document(file_path).astral_lines
 
+    def load_extra_dependencies(self) -> None:
+        """Read the extra dependencies file of the settings, when it or the
+        directories it is read against changed. Raises ValueError on a bad
+        file. Indexing calls it, so a call is needed only to fail early."""
+        s = self._settings
+        key = (s.extra_dependencies, s.workspace, s.hol_path)
+        if key != self._extra_key:
+            extra = read_extra_dependencies(s)
+            for loader, loads in extra.items():
+                for path in loads:
+                    if not util.file_exists(path, False):
+                        logger.warning("Extra dependency of %s not found: %s", loader, path)
+            self.database.set_extra_dependencies(extra)
+            self._extra_key = key
+
     def index(self, file_path: str, full: bool) -> list[Dependency]:
         """Index the file and its dependencies. Returns unresolved ones."""
+        self.load_extra_dependencies()
         doc = self.get_document(file_path)
         return self.database.index_document_with_dependencies(
             doc, self._settings.hol_path, self.root_paths, full, self._settings.custom_commands
