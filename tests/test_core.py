@@ -18,6 +18,8 @@ from hol_language_server_core.parser import (
     parse_text,
     term_constants,
 )
+from hol_language_server_core.parser.statements import (  # pyright: ignore[reportPrivateUsage]
+    _blank_hol_comments, _unescape)
 from hol_language_server_core.service import HolLanguageService
 from hol_language_server_core.text import TextDoc
 from hol_language_server_core.util import difference, filter_map, read_text
@@ -264,6 +266,43 @@ def test_auto_record_types_skip_hol_comments():
     assert (st.name, text[st.offset:st.offset + 2]) == ("st", "st")
     assert st.content == 'define_auto_record_type "st = { PC: int64; events: event list }"'
     assert st.type_parameters == ["int64", "event", "list"]
+
+
+def test_define_type_skips_hol_comments():
+    # A comment's brackets and `;` do not split or end the clause, and its
+    # words are not in the type. A comment before the first clause is skipped.
+    text = (
+        'let t = define_type "// a header\n'
+        '  mytree = Lf | Nd mytree // a comment ( with ; stuff\n'
+        '  A";;\n'
+        # An escaped newline ends a comment, as HOL Light reads the string's value.
+        'let u = define_type "other = Leaf | Node other // c\\n  B";;\n'
+    )
+    mytree, other = parse_text(text, "x.ml", CustomCommands()).types
+    assert (mytree.name, text[mytree.offset:mytree.offset + 6]) == ("mytree", "mytree")
+    assert mytree.type_parameters == ["A"]
+    assert other.content == 'define_type "other = Leaf | Node other B"'
+    assert other.type_parameters == ["B"]
+
+
+def test_define_type_reads_the_string_value():
+    # As 4CT/color.ml: a backslash-newline continues the string, so the
+    # constructor after it is not a type parameter.
+    text = 'let e = define_type "perm = P12 | \\\n   P21";;\n'
+    [perm] = parse_text(text, "x.ml", CustomCommands()).types
+    assert (perm.content, perm.type_parameters) == ('define_type "perm = P12 | P21"', [])
+
+
+def test_hol_comments_are_whole_tokens():
+    # A run of symbol characters is one HOL token: `->//` and `//_x` are no comments.
+    assert _blank_hol_comments("x ->// y //_x z") == "x ->// y //_x z"
+    assert _blank_hol_comments("a // b\nc // d") == "a     \nc     "
+
+
+def test_ocaml_strings_are_unescaped():
+    # The value, and where each character is in the source.
+    assert _unescape(r'a\n\065\x42\\n\
+   b') == ("a\nAB\\nb", [0, 1, 3, 7, 11, 13, 19, 20])
 
 
 def test_numeric_literals_are_not_identifiers():
