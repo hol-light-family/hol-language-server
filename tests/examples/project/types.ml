@@ -5,8 +5,10 @@
    at semicolons) and new_type_abbrev. A name no type has is a type
    variable, and goes nowhere. A constant named like a type is found outside
    types only. After an operand, a name is a type constructor only if it
-   names a type, as in HOL Light; in brackets the operand is the same.
-   Completion in a type offers types. *)
+   names a type that takes arguments, or may (new_type_definition does not
+   say), as in HOL Light: otherwise, as for an abbreviation, it is a
+   variable. In brackets the operand is the same. Completion in a type
+   offers types, also while a type constructor is being written. *)
 
 new_type("nat",0);;
 new_type ("tree", 1);;
@@ -14,10 +16,12 @@ new_type ("tree", 1);;
 let point_tybij = new_type_definition "point" ("mk_point","dest_point") POINT_EXISTS;;
 
 let shape_INDUCT, shape_RECURSION = define_type
-  "shape = Circle point nat | Poly (point list);
+  "shape = Circle point nat | Poly (point tree);
    colour = Red | Green";;
 
 new_type_abbrev("segment",`:point#point`);;
+
+let box_INDUCT, box_RECURSION = define_type "box = Box A nat";;
 
 let point = new_definition `point (x:nat) = x`;;
 
@@ -63,8 +67,20 @@ new_type_abbrev("segment",`:point#point`)
 
 let CONSTANT = `point 1 = 1 /\ !y:nat z. z = y`;;
 
+let VARIABLES = `!x:nat nat. !y:A segment. !z:nat shape. !w:nat box. nat = x`;;
+
+(* goto: x:nat nat +6 => nowhere *)
+(* hover: x:nat nat +6 => none *)
+(* goto: y:A segment +4 => nowhere *)
+(* goto: z:nat shape +6 => nowhere *)
+(* goto: w:nat box +6 => box = Box *)
 (* goto: point 1 => point (x:nat) = x *)
 (* goto: y:nat z +6 => nowhere *)
 (* complete: p:po => point:type *)
 (* complete: c:col => colour:type *)
+
+let PARTIAL = `LENGTH (l:nat tr) = 0 /\ !m:nat tr. T`;;
+
+(* complete: (l:nat tr => tree:type *)
+(* complete: !m:nat tr => tree:type *)
 (* complete: = new_definition `poi => point:constant *)

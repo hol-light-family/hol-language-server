@@ -183,12 +183,23 @@ class HolLanguageService:
             return None
         return found
 
-    def _in_type(self, doc: TextDoc, term: Token, word_start: int) -> bool:
+    def _constructor_starts_with(self, prefix: str, path: str) -> bool:
+        """Whether a type constructor the file sees starts with the prefix."""
+        deps = self.database.all_dependencies(path)
+        return any(self.database.type_arity(t) != 0
+                   for t in self.database.filter_types_by_name(lambda name: name.startswith(prefix), deps))
+
+    def _in_type(self, doc: TextDoc, term: Token, word_start: int, prefix: str | None = None) -> bool:
         """Whether the name starting at word_start, in the term token, is in
-        one of the term's types (`x:num`, `` `:num list` ``)."""
-        def is_type(name: str) -> bool:
-            return bool(self.database.find_types(name, doc.path))
-        return any(start == word_start for start, _ in term_type_names(doc.text, term.start_pos, term.end_pos, is_type))
+        one of the term's types (`x:num`, `` `:num list` ``). With a prefix,
+        the name being completed: it may be a type constructor being typed
+        (`num li`), if a type constructor starts with the prefix."""
+        def is_constructor(name: str, offset: int) -> bool:
+            if prefix is not None and offset == word_start:
+                return self._constructor_starts_with(prefix, doc.path)
+            return self.database.is_type_constructor(name, doc.path)
+        spans = term_type_names(doc.text, term.start_pos, term.end_pos, is_constructor)
+        return any(start == word_start for start, _ in spans)
 
     def term_constants(self, doc: TextDoc, position: Position) -> tuple[list[Definition], Range | None] | None:
         """Inside a backquoted term, the HOL constants the name at the
@@ -355,6 +366,10 @@ class HolLanguageService:
         offset = doc.offset_at(position)
         line = doc.line_at(position.line)
         span = hol_word_at(line, position.character)
+        if span is None and position.character > 0:
+            # Typing just before a bracket, `(fib|)`: the name ending at the cursor.
+            before = hol_word_at(line, position.character - 1)
+            span = before if before is not None and before[1] == position.character else None
         if span is None:
             return []
         begin, end = span
@@ -367,7 +382,7 @@ class HolLanguageService:
         word_start = offset - position.character + begin
         deps = self.database.all_dependencies(doc.path)
         edit_range = Range(position.with_(character=begin), position.with_(character=end))
-        if self._in_type(doc, region, word_start):
+        if self._in_type(doc, region, word_start, prefix):
             types = self.database.filter_types_by_name(lambda name: name.startswith(prefix), deps)
             return [self._definition_completion(found, False, edit_range) for found in types]
         # A variable the term binds hides the constants, and so does one

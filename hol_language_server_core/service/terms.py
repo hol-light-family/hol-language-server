@@ -100,12 +100,12 @@ _TYPE_OPERATORS = ("->", "+", "#", "^")
 class _TypeReader:
     """Reads a type from the tokens of a term, as HOL Light's parse_pretype
     does, and records the spans of the names and numerals it holds. A name
-    after an operand is a type constructor (`num list`) only if is_type
-    says it is a type; one name per operand, as in HOL Light."""
+    after an operand is a type constructor (`num list`) only if
+    is_constructor says it is one; one name per operand, as in HOL Light."""
 
-    def __init__(self, tokens: list[tuple[str, int, int]], is_type: Callable[[str], bool]) -> None:
+    def __init__(self, tokens: list[tuple[str, int, int]], is_constructor: Callable[[str, int], bool]) -> None:
         self.tokens = tokens
-        self.is_type = is_type
+        self.is_constructor = is_constructor
         self.names: list[tuple[int, int]] = []
 
     def _value(self, i: int) -> str:
@@ -134,7 +134,7 @@ class _TypeReader:
         if end is None:
             return None
         value = self._value(end)
-        if _is_name(value) and self.is_type(value):
+        if _is_name(value) and self.is_constructor(value, self.tokens[end][1]):
             self.names.append(self.tokens[end][1:])
             end += 1
         return end
@@ -162,16 +162,18 @@ def _is_name(value: str) -> bool:
 
 
 def term_type_names(text: str, start: int, end: int,
-                    is_type: Callable[[str], bool]) -> list[tuple[int, int]]:
+                    is_constructor: Callable[[str, int], bool]) -> list[tuple[int, int]]:
     """Start and end of each name and numeral in the types of the term from
     the backquote at start to end: the type after each `:` (`x:num`,
     `(:real^N)`), or the whole term of a type quotation, `` `:num list` ``.
-    A name there is a type if a type of that name is made, else a type variable
-    (`A`, or `N` in `real^N`); is_type tells which, and so whether a name
-    after an operand applies a type constructor to it (`num list`)."""
+    A name there is a type if a type of that name is made, else a type
+    variable (`A`, or `N` in `real^N`). is_constructor(name, offset) tells
+    whether the name at the offset, after an operand, applies a type
+    constructor to it (`num list`): in HOL Light, only a type that takes
+    arguments does, so `bool` in `!x:num bool. P` is a variable."""
     body_end = end - 1 if text[end - 1:end] == "`" and end - 1 > start else end
     tokens = [(m.group(0), m.start(), m.end()) for m in HOL_TOKEN_RE.finditer(text, start + 1, body_end)]
-    reader = _TypeReader(tokens, is_type)
+    reader = _TypeReader(tokens, is_constructor)
     i = 0
     while i < len(tokens):
         if tokens[i][0] == ":":

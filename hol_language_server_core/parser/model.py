@@ -70,6 +70,14 @@ class Definition:
         self.source_range: Range | None = None
         # Constants only: the OCaml name of the definition introducing it.
         self.defined_by: str | None = None
+        # Types only: how many arguments the type takes, when the source says
+        # (new_type, the kernel's types; 0 for an abbreviation, which never
+        # takes any). None when it does not (new_type_definition).
+        self.type_arity: int | None = None
+        # Types of define_type only: the names in the constructors' argument
+        # types, other than the types it makes. Those that are not types are
+        # its type variables, so their number is its arity.
+        self.type_parameters: list[str] | None = None
         self._file_path = file_path
 
     def get_file_path(self) -> str:

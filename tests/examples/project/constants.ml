@@ -55,3 +55,7 @@ let USES = `2 divides_alt 4 /\ evens 4 /\ EVEN 4 /\ fib ^x_term = 1`;;
 (* complete: evens 4 /\ EVEN => EVEN:constant *)
 (* complete: EVEN 4 /\ fib => fibonacci:constant fib:constant fib3:constant *)
 (* complete: fib ^x_term => x_term:term *)
+
+let BRACKETED = `(fibon) 0 = 0`;;
+
+(* complete: `(fibon => fibonacci:constant *)

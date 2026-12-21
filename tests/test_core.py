@@ -237,6 +237,14 @@ def test_types_are_read_from_type_commands():
         ("1", "1", 'new_type_definition "1" ...'),
     ]
     assert all(t.def_type == DefinitionType.hol_type for t in found)
+    # The arities the source says: none for new_type_definition and the like,
+    # 0 for an abbreviation. define_type's are the names in its constructors'
+    # argument types, other than the types it makes.
+    assert [(t.name, t.type_arity, t.type_parameters) for t in found] == [
+        ("bool", 0, None), ("fun", 2, None), ("ind", 0, None), ("num", None, None), ("real", None, None),
+        ("tm", None, ["num", "list"]), ("fm", None, ["num", "list"]), ("pt", None, ["num"]), ("sum", None, ["A", "B"]),
+        ("triple", 0, None), ("1", None, None),
+    ]
     # The types are not OCaml definitions.
     assert "ind" not in parse_names(text) and "num_tydef:other:" in parse_names(text)
 

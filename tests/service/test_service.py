@@ -139,13 +139,15 @@ def test_constants_in_terms_go_to_their_definition():
     ("`!(x:A#B) y:1. P`", ["A", "B", "1"]),
     # One constructor per operand, as in HOL Light: `(num list) list` needs brackets.
     ("`x:num list list`", ["num", "list"]),
+    # A type that takes no arguments is no constructor: the variable `bool`.
+    ("`!x:num bool. bool`", ["num"]),
     # An operator with no type after it is not part of the type.
     ("`&n:real + &1`", ["real"]),
     ("`real x`", []),
 ])
 def test_term_type_names_read_types_as_hol_light_does(term: str, names: list[str]):
-    types = {"num", "list", "real", "bool", "prod", "1"}
-    spans = term_type_names(term, 0, len(term), types.__contains__)
+    constructors = {"list", "prod"}
+    spans = term_type_names(term, 0, len(term), lambda name, _: name in constructors)
     assert [term[start:end] for start, end in spans] == names
 
 

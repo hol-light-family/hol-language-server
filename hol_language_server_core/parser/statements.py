@@ -32,7 +32,8 @@ _TYPE_COMMANDS = frozenset(_TYPE_NAMING_COMMANDS + _TYPES_DEFINING_COMMANDS)
 _HOL_TYPE_NAME_RE = re.compile(r"[A-Za-z_][\w']*|\d+")
 _TYPE_CLAUSE_RE = re.compile(r"\s*([A-Za-z_][\w']*)\s*=")
 # After the name: `,0)` of new_type, `,`:real^2`)` of new_type_abbrev.
-_TYPE_COMMAND_REST_RE = re.compile(r"\s*,\s*(?:\d+|`[^`]*`)\s*\)")
+_TYPE_COMMAND_REST_RE = re.compile(r"\s*,\s*(?:(\d+)|`[^`]*`)\s*\)")
+_TYPE_SPEC_TOKEN_RE = re.compile(r"[A-Za-z_][\w']*|\d\w*|[^\sA-Za-z_\d]")
 _KERNEL_TYPES_RE = re.compile(r"\s*=\s*ref\s*\[([^\]]*)\]")
 
 
@@ -40,6 +41,39 @@ def parse_text(text: str, file_path: str, custom: CustomCommands,
                infixes: frozenset[str] = frozenset()) -> ParseResult:
     """infixes: infix names declared outside the file (it may declare its own)."""
     return Parser(text, custom, infixes).parse(file_path)
+
+
+def _argument_type_names(rhs: str) -> list[str]:
+    """The names in the argument types of a define_type clause's right side:
+    after each constructor in `NIL | CONS A list`, after each `:` in a
+    record's `{ x: num; y: num }`."""
+    names: list[str] = []
+    tokens = _TYPE_SPEC_TOKEN_RE.findall(rhs)
+    if tokens[:1] == ["{"]:
+        in_type = False
+        for token in tokens:
+            if token == ":":
+                in_type = True
+            elif token in (";", "}"):
+                in_type = False
+            elif in_type and _HOL_TYPE_NAME_RE.fullmatch(token) and not token[0].isdigit():
+                names.append(token)
+        return names
+    depth = 0
+    first = True
+    for token in tokens:
+        if token == "(":
+            depth += 1
+        elif token == ")":
+            depth -= 1
+        elif token == "|" and depth == 0:
+            first = True
+        elif first:
+            # The constructor: a name or a symbol (`%` in `cl = S | K | % cl cl`).
+            first = False
+        elif _HOL_TYPE_NAME_RE.fullmatch(token) and not token[0].isdigit():
+            names.append(token)
+    return names
 
 
 def _skip_re(search_module_end: bool) -> re.Pattern[str]:
@@ -918,10 +952,13 @@ class Parser(Lexer):
         self.reset_state(state)
         return updates
 
-    def _add_type(self, name: str, offset: int, content: str) -> None:
+    def _add_type(self, name: str, offset: int, content: str, arity: int | None = None) -> Definition:
         line = line_number(self._line_starts, offset)
-        self._types.append(Definition(name, DefinitionType.hol_type, " ".join(content.split()), None,
-                                      offset, self._uri, Position(line, offset - self._line_starts[line])))
+        made = Definition(name, DefinitionType.hol_type, " ".join(content.split()), None,
+                          offset, self._uri, Position(line, offset - self._line_starts[line]))
+        made.type_arity = arity
+        self._types.append(made)
+        return made
 
     def _add_types(self, command: Token, string: Token) -> None:
         """The types the type command makes, given its string argument:
@@ -935,6 +972,9 @@ class Parser(Lexer):
             # `;` separates types, but not inside the braces of a record.
             depth = 0
             clause_start = 0
+            made: list[Definition] = []
+            # The names in the constructors' argument types, for all of them.
+            parameters: list[str] = []
             for i, char in enumerate(text + ";"):
                 if char in "({":
                     depth += 1
@@ -944,9 +984,14 @@ class Parser(Lexer):
                     clause = text[clause_start:i]
                     m = _TYPE_CLAUSE_RE.match(clause)
                     if m is not None:
-                        self._add_type(m.group(1), start + clause_start + m.start(1),
-                                       f'{name} "{clause.strip()}"')
+                        made.append(self._add_type(m.group(1), start + clause_start + m.start(1),
+                                                   f'{name} "{clause.strip()}"'))
+                        parameters += _argument_type_names(clause[m.end():])
                     clause_start = i + 1
+            names = {t.name for t in made}
+            shared = list(dict.fromkeys(p for p in parameters if p not in names))
+            for t in made:
+                t.type_parameters = shared
             return
         if not _HOL_TYPE_NAME_RE.fullmatch(text):
             return
@@ -954,7 +999,13 @@ class Parser(Lexer):
         # The arity of `new_type`, the type of `new_type_abbrev`.
         rest = _TYPE_COMMAND_REST_RE.match(self.text, string.end_pos)
         content += rest.group(0) if rest is not None else " ..."
-        self._add_type(text, start, content)
+        arity: int | None = None
+        if name == "new_type_abbrev":
+            # An abbreviation is never a type constructor (HOL Light's get_type_arity fails on it).
+            arity = 0
+        elif name == "new_type" and rest is not None and rest.group(1) is not None:
+            arity = int(rest.group(1))
+        self._add_type(text, start, content, arity)
 
     def _add_kernel_types(self, token: Token) -> None:
         """The types of the kernel's `the_type_constants = ref ["bool",0; "fun",2]`."""
@@ -963,7 +1014,7 @@ class Parser(Lexer):
             return
         for pair in re.finditer(r'"([A-Za-z_][\w\']*)"\s*,\s*(\d+)', m.group(1)):
             self._add_type(pair.group(1), m.start(1) + pair.start(1),
-                           f'the_type_constants: "{pair.group(1)}", arity {pair.group(2)}')
+                           f'the_type_constants: "{pair.group(1)}", arity {pair.group(2)}', int(pair.group(2)))
 
     def parse(self, uri: str) -> ParseResult:
         self.pos = 0

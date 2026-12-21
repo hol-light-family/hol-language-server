@@ -503,6 +503,22 @@ class Database:
         deps = self.all_dependencies(file_path)
         return [t for t in self._type_index.get(name, []) if t.get_file_path() in deps]
 
+    def type_arity(self, hol_type: Definition) -> int | None:
+        """How many arguments the type takes, or None when the source does not
+        say. For define_type, the number of its type variables: the names in
+        its constructors' argument types that no type has, where it is made."""
+        if hol_type.type_parameters is None:
+            return hol_type.type_arity
+        return sum(1 for name in hol_type.type_parameters
+                   if not self.find_types(name, hol_type.get_file_path()))
+
+    def is_type_constructor(self, name: str, file_path: str) -> bool:
+        """Whether the name, after an operand in a type of the file's terms,
+        can apply a type to it (`num list`): some type of the name takes
+        arguments, or might (its arity is unknown). As HOL Light's parser,
+        which takes a name there as a constructor only if its arity is above 0."""
+        return any(self.type_arity(t) != 0 for t in self.find_types(name, file_path))
+
     def find_all_by_name(self, name: str,
                          deps: set[str] | None = None) -> tuple[list[Definition], list[Module]]:
         """Definitions and modules of the unqualified name, in deps when given."""
