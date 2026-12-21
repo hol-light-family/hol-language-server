@@ -10,7 +10,7 @@ from hol_language_server_core.parser.lexer import (OCAML_KEYWORDS, Lexer, LexerS
                                                    comment_end, end_position, line_number)
 from hol_language_server_core.parser.model import (CustomCommands, Definition, DefinitionType, Dependency, LoadPath,
                                                    Module, OpenDecl, ParseResult)
-from hol_language_server_core.parser.terms import declared_infixes, is_hol_name, term_constants
+from hol_language_server_core.parser.terms import HOL_TOKEN_RE, declared_infixes, is_hol_name, term_constants
 from hol_language_server_core.text import CHAR_LITERAL, QUOTED_STRING_OPEN, Position, Range
 
 logger = logging.getLogger(__name__)
@@ -26,11 +26,19 @@ _TYPE_NAMING_COMMANDS = ("new_type", "new_type_definition", "new_basic_type_defi
                          "define_quotient_type", "new_type_abbrev")
 # These read `name = ...` clauses: `define_type "list = NIL | CONS A list"`,
 # and `define_type_raw (parse_inductive_type_specification "...")`.
-_TYPES_DEFINING_COMMANDS = ("define_type", "define_record_type", "parse_inductive_type_specification")
+# define_auto_record_type (Library/records.ml) is define_record_type, adding
+# the theorems of its components.
+_TYPES_DEFINING_COMMANDS = ("define_type", "define_record_type", "define_auto_record_type",
+                            "parse_inductive_type_specification")
 _TYPE_COMMANDS = frozenset(_TYPE_NAMING_COMMANDS + _TYPES_DEFINING_COMMANDS)
 # A name, or a numeral: `1` is the type of trivia.ml.
 _HOL_NAME = r"[A-Za-z_][\w']*"
 _HOL_TYPE_NAME_RE = re.compile(_HOL_NAME + r"|\d+")
+_OCAML_ESCAPES = {"n": "\n", "t": "\t", "b": "\b", "r": "\r", " ": " ", "\\": "\\", '"': '"', "'": "'"}
+# An OCaml string escape: a backslash-newline and the blanks after it, a
+# character code (decimal, hex, octal, Unicode), or a single character.
+_OCAML_ESCAPE_RE = re.compile(
+    r"\\(?:\n[ \t]*|(\d{3})|x([0-9A-Fa-f]{2})|o([0-3][0-7]{2})|u\{([0-9A-Fa-f]+)\}|(.))", re.S)
 _TYPE_CLAUSE_RE = re.compile(r"\s*(" + _HOL_NAME + r")\s*=")
 # After the name: `,0)` of new_type, `,`:real^2`)` of new_type_abbrev.
 _TYPE_COMMAND_REST_RE = re.compile(r"\s*,\s*(?:(\d+)|`[^`]*`)\s*\)")
@@ -43,6 +51,51 @@ def parse_text(text: str, file_path: str, custom: CustomCommands,
                infixes: frozenset[str] = frozenset()) -> ParseResult:
     """infixes: infix names declared outside the file (it may declare its own)."""
     return Parser(text, custom, infixes).parse(file_path)
+
+
+def _unescape(source: str) -> tuple[str, list[int]]:
+    """The value of an OCaml string literal's source (without its quotes), and
+    for each of its characters, and its end, the offset in the source."""
+    chars: list[str] = []
+    offsets: list[int] = []
+    pos = 0
+    for m in _OCAML_ESCAPE_RE.finditer(source):
+        for i in range(pos, m.start()):
+            chars.append(source[i])
+            offsets.append(i)
+        dec, hex_, octal, code, char = m.groups()
+        if dec or hex_ or octal or code:
+            value = chr(int(dec) if dec else int(hex_, 16) if hex_ else
+                        int(octal, 8) if octal else int(code, 16))
+        elif char is not None:
+            # An unknown escape is kept as written.
+            value = _OCAML_ESCAPES.get(char, m.group(0))
+        else:
+            value = ""  # A newline after a backslash, and the blanks after it.
+        for c in value:
+            chars.append(c)
+            offsets.append(m.start())
+        pos = m.end()
+    for i in range(pos, len(source)):
+        chars.append(source[i])
+        offsets.append(i)
+    offsets.append(len(source))
+    return "".join(chars), offsets
+
+
+def _blank_hol_comments(text: str) -> str:
+    """The value of a string with its HOL Light comments blanked out, keeping
+    the offsets. HOL Light's lexer (parser.ml) skips from a `//` token (its
+    comment_token) to the end of the line; a run of symbol characters is one
+    token, so `->//` is no comment."""
+    pos = 0
+    while (m := HOL_TOKEN_RE.search(text, pos)) is not None:
+        pos = m.end()
+        if m.group(0) == "//":
+            end = text.find("\n", pos)
+            pos = len(text) if end < 0 else end
+            text = text[:m.start()] + " " * (pos - m.start()) + text[pos:]
+    return text
 
 
 def _argument_type_names(rhs: str) -> list[str]:
@@ -971,6 +1024,11 @@ class Parser(Lexer):
         start = string.start_pos + 1
         name = command.value or ""
         if name in _TYPES_DEFINING_COMMANDS:
+            # HOL Light reads the string's value: an escaped `\n` is a newline
+            # (it ends a comment), and a backslash-newline is nothing (`\` in
+            # 4CT/'s long clauses is no name). `at` maps it to the source.
+            text, at = _unescape(text)
+            text = _blank_hol_comments(text)
             # `;` separates types, but not inside the braces of a record.
             depth = 0
             clause_start = 0
@@ -986,7 +1044,7 @@ class Parser(Lexer):
                     clause = text[clause_start:i]
                     m = _TYPE_CLAUSE_RE.match(clause)
                     if m is not None:
-                        made.append(self._add_type(m.group(1), start + clause_start + m.start(1),
+                        made.append(self._add_type(m.group(1), start + at[clause_start + m.start(1)],
                                                    f'{name} "{clause.strip()}"'))
                         parameters += _argument_type_names(clause[m.end():])
                     clause_start = i + 1
