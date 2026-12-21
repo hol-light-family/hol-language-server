@@ -109,6 +109,7 @@ class FileIndex:
         self.dependencies = dependencies
         self.definitions = result.definitions
         self.constants = result.constants
+        self.types = result.types
         self.modules = result.modules
         self.global_module = result.global_module
         self.load_path_updates = result.load_path_updates
@@ -144,6 +145,8 @@ class Database:
         self._definition_index: dict[str, list[Definition]] = {}
         # HOL constants, looked up from inside terms only.
         self._constant_index: dict[str, list[Definition]] = {}
+        # HOL types, looked up from the types inside terms only.
+        self._type_index: dict[str, list[Definition]] = {}
         # Infix names the base HOL Light files declare (`parse_as_infix`).
         self._infixes: frozenset[str] = frozenset()
         # Modules sharing a name may live in different files or nest.
@@ -184,6 +187,15 @@ class Database:
         for name, items in self._constant_index.items():
             if predicate(name):
                 found.extend(c for c in items if c.get_file_path() in deps)
+        return found
+
+    def filter_types_by_name(self, predicate: Callable[[str], bool],
+                             deps: set[str]) -> list[Definition]:
+        """HOL types whose names satisfy the predicate, in deps."""
+        found: list[Definition] = []
+        for name, items in self._type_index.items():
+            if predicate(name):
+                found.extend(t for t in items if t.get_file_path() in deps)
         return found
 
     def search_dirs(self, file_path: str, offset: int, hol_path: str, root_paths: list[str]) -> list[str]:
@@ -237,6 +249,7 @@ class Database:
 
         add(self._definition_index, result.definitions)
         add(self._constant_index, result.constants)
+        add(self._type_index, result.types)
         add(self._module_index, result.modules)
 
     def _remove_from_index(self, file_path: str) -> None:
@@ -254,6 +267,7 @@ class Database:
 
         remove(self._definition_index, file.definitions)
         remove(self._constant_index, file.constants)
+        remove(self._type_index, file.types)
         remove(self._module_index, file.modules)
         del self._file_index[file_path]
 
@@ -483,6 +497,11 @@ class Database:
         """HOL constants of the name that the file or its dependencies define."""
         deps = self.all_dependencies(file_path)
         return [c for c in self._constant_index.get(name, []) if c.get_file_path() in deps]
+
+    def find_types(self, name: str, file_path: str) -> list[Definition]:
+        """HOL types of the name that the file or its dependencies make."""
+        deps = self.all_dependencies(file_path)
+        return [t for t in self._type_index.get(name, []) if t.get_file_path() in deps]
 
     def find_all_by_name(self, name: str,
                          deps: set[str] | None = None) -> tuple[list[Definition], list[Module]]:

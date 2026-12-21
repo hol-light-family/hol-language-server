@@ -10,6 +10,7 @@ The language server `hol-language-server` gives an editor lookups over HOL Light
   - A module: its name.
   - A local name (see below): nothing.
   - Inside a term (between backquotes), a HOL constant: the statement of the definition that introduces it, also while the closing backquote is still missing. A variable: nothing.
+  - In a type inside a term (see "Types in terms" under Go to Definition), a HOL type: the command that makes it, such as `define_type "colour = Red | Green"`. A type variable: nothing.
   - In a comment or a string: nothing. A string may span lines, or be a quoted string such as `{|...|}` or `{id|...|id}`.
   - It does not show the HOL Light `Help/` pages.
 - Go to Definition: jumps to where a name is defined.
@@ -26,6 +27,10 @@ The language server `hol-language-server` gives an editor lookups over HOL Light
     - An infix head, as in `x IN s = ...`, is found when it is a symbol, is declared with `parse_as_infix` in the same file or a core HOL Light file, or the name before it is bound by `!` or `forall`. Otherwise the name before it is taken.
     - Not read: constructors of `define_type`, `new_specification`, and constants named through an overloaded interface: `inv` finds nothing, and `+` finds every definition written with `+`.
     - Terms in Unicode syntax are not read.
+    - Types in terms: a name in a type goes to the command that makes the type, not to a constant: `real` in `\x:real^3. f x` goes to `define_quotient_type "real"` in `realax.ml`, not to the constant `real` of `Multivariate/complex_algebra.ml`.
+      - A type is the one after a `:` (`x:num`, `(f:A->bool)`, the universe `(:real^N)`), or a whole type quotation, a term starting with `:` (`` `:num list` ``). It is read as HOL Light's parser reads it: the operators `->`, `+`, `#` and `^`, brackets, and type constructors after their arguments (`num list`, `(A,B)prod`, `(N)list`).
+      - A name in a type that no type has is a type variable, and goes nowhere: `N` in `real^N`, unless the file or what it loads makes a type `N`. Likewise, a name after an operand is a type constructor only if it names a type; otherwise the type ends before it, as in HOL Light (`y` in `!x:num y. ...`). As in HOL Light, an operand takes one constructor: `num list list` needs brackets, `(num list)list`.
+      - Types are read from `new_type`, `new_type_definition`, `new_basic_type_definition`, `define_quotient_type`, `new_type_abbrev`, the clauses of `define_type`, `define_record_type` and `parse_inductive_type_specification` (several, split at `;`), and the kernel's `the_type_constants` (`bool`, `fun`), when the name is written as a string there. A numeral in a type is a type too, and only `1` is made by a command.
   - On `needs "..."`, it opens the file named. See "Load path" below for where it is searched.
   - In a comment or any other string: nothing, also on a commented-out `needs`. A quoted string does not name a file to load: `needs {|a.ml|}` is not followed.
 - Completion: suggests what continues the word or path under the cursor.
@@ -48,7 +53,8 @@ The language server `hol-language-server` gives an editor lookups over HOL Light
     keyword in between ends that, so the name in `let open M in name`
     completes.
   - Inside a term: the HOL constants starting with the name, also while
-    the closing backquote is still missing. A variable the term binds, or
+    the closing backquote is still missing; in a type inside a term, the
+    HOL types starting with it. A variable the term binds, or
     one being named before the binder's dot (`!name`, `forall name`), completes to nothing,
     and an `^` antiquotation completes OCaml names instead.
   - In a comment, a string, or on an operator: nothing. Only an uncommented

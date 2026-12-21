@@ -206,6 +206,41 @@ def test_constants_are_read_from_definitions():
                                  "T1:theorem:r 0 = 0"]
 
 
+def test_types_are_read_from_type_commands():
+    text = (
+        'let fusion_types = 1 in let the_type_constants = ref ["bool",0; "fun",2];;\n'
+        'new_type("ind",0);;\n'
+        'let num_tydef = new_basic_type_definition "num" ("mk_num","dest_num") NUM_EXISTS;;\n'
+        'let real_tybij = define_quotient_type "real" ("mk_real","dest_real") `(treal_eq)`;;\n'
+        'let list_INDUCT, list_RECURSION = define_type\n  "tm = V num | F (tm list);\n   fm = P tm";;\n'
+        'let r = define_record_type "pt = { x: num; y: num }";;\n'
+        'let s = define_type_raw (parse_inductive_type_specification "sum = INL A | INR B");;\n'
+        'new_type_abbrev("triple", `:A#B#C`);;\n'
+        'let one_tydef = new_type_definition "1" ("one_ABS","one_REP") EXISTS_ONE_REP;;\n'
+        # Not types: the commands themselves, a name from elsewhere, and a comment.
+        'let new_type(name,arity) = () ;;\n'
+        'let mk n = new_type_definition n ("a","b") TH;;\n'
+        '(* new_type("old",0);; *)\n'
+    )
+    found = parse_text(text, "x.ml", CustomCommands()).types
+    assert [(t.name, text[t.offset:t.offset + len(t.name)], t.content) for t in found] == [
+        ("bool", "bool", 'the_type_constants: "bool", arity 0'),
+        ("fun", "fun", 'the_type_constants: "fun", arity 2'),
+        ("ind", "ind", 'new_type("ind",0)'),
+        ("num", "num", 'new_basic_type_definition "num" ...'),
+        ("real", "real", 'define_quotient_type "real" ...'),
+        ("tm", "tm", 'define_type "tm = V num | F (tm list)"'),
+        ("fm", "fm", 'define_type "fm = P tm"'),
+        ("pt", "pt", 'define_record_type "pt = { x: num; y: num }"'),
+        ("sum", "sum", 'parse_inductive_type_specification "sum = INL A | INR B"'),
+        ("triple", "triple", 'new_type_abbrev("triple", `:A#B#C`)'),
+        ("1", "1", 'new_type_definition "1" ...'),
+    ]
+    assert all(t.def_type == DefinitionType.hol_type for t in found)
+    # The types are not OCaml definitions.
+    assert "ind" not in parse_names(text) and "num_tydef:other:" in parse_names(text)
+
+
 def test_numeric_literals_are_not_identifiers():
     tokens = []
     parser = Parser("[0x48; 0x8b; 1_000; 2.5e3]", CustomCommands())

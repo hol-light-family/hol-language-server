@@ -14,7 +14,7 @@ from hol_language_server_core.parser import (OCAML_KEYWORDS, DEFINITION_TYPE_NAM
 from hol_language_server_core.service.results import (Completion, DefinitionTarget, MissingLoad, Reference,
                                                       SourceInfo, SymbolInfo, definition_symbol, module_symbol)
 from hol_language_server_core.service.scope import bound_names, local_binding
-from hol_language_server_core.service.terms import bound_in_term, hol_word_at, in_open_binder
+from hol_language_server_core.service.terms import bound_in_term, hol_word_at, in_open_binder, term_type_names
 from hol_language_server_core.service.tokens import REFERENCE_RE, enclosing_token, is_name_start
 from hol_language_server_core.text import Position, Range, TextDoc, location
 
@@ -183,10 +183,19 @@ class HolLanguageService:
             return None
         return found
 
+    def _in_type(self, doc: TextDoc, term: Token, word_start: int) -> bool:
+        """Whether the name starting at word_start, in the term token, is in
+        one of the term's types (`x:num`, `` `:num list` ``)."""
+        def is_type(name: str) -> bool:
+            return bool(self.database.find_types(name, doc.path))
+        return any(start == word_start for start, _ in term_type_names(doc.text, term.start_pos, term.end_pos, is_type))
+
     def term_constants(self, doc: TextDoc, position: Position) -> tuple[list[Definition], Range | None] | None:
         """Inside a backquoted term, the HOL constants the name at the
-        position names, and the name's range. None outside terms and in an
-        `^` antiquotation, which names an OCaml value."""
+        position names, or in a type of the term, the HOL types; and the
+        name's range. A name in a type that no type has is a type variable,
+        and names nothing. None outside terms and in an `^` antiquotation,
+        which names an OCaml value."""
         if position.line < 0 or position.line >= doc.line_count:
             return None
         offset = doc.offset_at(position)
@@ -204,8 +213,11 @@ class HolLanguageService:
             return None
         word_range = Range(position.with_(character=begin), position.with_(character=end))
         word = line[begin:end]
+        word_start = offset - position.character + begin
+        if self._in_type(doc, region, word_start):
+            return self.database.find_types(word, doc.path), word_range
         # A variable the term binds hides a constant of its name.
-        if bound_in_term(doc.text, term, offset - position.character + begin, word):
+        if bound_in_term(doc.text, term, word_start, word):
             return [], word_range
         return self.database.find_constants(word, doc.path), word_range
 
@@ -288,7 +300,7 @@ class HolLanguageService:
                 return []
             if region.type == TokenType.string:
                 return self._completion_file_names(doc, position, region)
-            terms = self._completion_terms(doc, position, region.start_pos)
+            terms = self._completion_terms(doc, position, region)
             if terms is not None:
                 return terms
             # An `^` antiquotation names an OCaml value: complete names.
@@ -334,10 +346,12 @@ class HolLanguageService:
                      if d.source_start is not None and d.source_start <= offset), default=0) if file else 0
         return enclosing_token(doc.text, start, offset)
 
-    def _completion_terms(self, doc: TextDoc, position: Position, term: int) -> list[Completion] | None:
+    def _completion_terms(self, doc: TextDoc, position: Position, region: Token) -> list[Completion] | None:
         """Constants starting with the name at the position in the term
-        opening at term, or None in an `^` antiquotation, which names an
-        OCaml value. A variable the term binds completes to nothing."""
+        token, or types in a type of the term; None in an `^` antiquotation,
+        which names an OCaml value. A variable the term binds completes to
+        nothing."""
+        term = region.start_pos
         offset = doc.offset_at(position)
         line = doc.line_at(position.line)
         span = hol_word_at(line, position.character)
@@ -350,14 +364,17 @@ class HolLanguageService:
         prefix = line[begin:position.character]
         if not prefix:
             return []
+        word_start = offset - position.character + begin
+        deps = self.database.all_dependencies(doc.path)
+        edit_range = Range(position.with_(character=begin), position.with_(character=end))
+        if self._in_type(doc, region, word_start):
+            types = self.database.filter_types_by_name(lambda name: name.startswith(prefix), deps)
+            return [self._definition_completion(found, False, edit_range) for found in types]
         # A variable the term binds hides the constants, and so does one
         # being named, before the binder's dot.
-        word_start = offset - position.character + begin
         if bound_in_term(doc.text, term, word_start, line[begin:end]) or in_open_binder(doc.text, term, word_start):
             return []
-        deps = self.database.all_dependencies(doc.path)
         found = self.database.filter_constants_by_name(lambda name: name.startswith(prefix), deps)
-        edit_range = Range(position.with_(character=begin), position.with_(character=end))
         return [self._definition_completion(constant, False, edit_range) for constant in found]
 
     def _at_binder_position(self, doc: TextDoc, position: Position) -> bool:

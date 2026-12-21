@@ -61,7 +61,7 @@ class Reference:
 @dataclass
 class Completion:
     label: str
-    # theorem, definition, term, value, module, file, or folder.
+    # theorem, definition, term, value, constant, type, module, file, or folder.
     kind: str
     # Markdown shown beside the item, if any.
     documentation: str | None = None

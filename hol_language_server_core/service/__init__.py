@@ -19,7 +19,7 @@ from hol_language_server_core.service.results import (
     module_symbol,
 )
 from hol_language_server_core.service.scope import bound_names, local_binding
-from hol_language_server_core.service.terms import bound_in_term, hol_word_at
+from hol_language_server_core.service.terms import bound_in_term, hol_word_at, term_type_names
 from hol_language_server_core.service.tokens import enclosing_token
 
 __all__ = [
@@ -38,4 +38,5 @@ __all__ = [
     "local_binding",
     "module_symbol",
     "resolve_path",
+    "term_type_names",
 ]

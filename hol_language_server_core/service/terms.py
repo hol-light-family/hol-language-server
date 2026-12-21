@@ -1,7 +1,8 @@
-"""The HOL name at a position inside a backquoted term, and whether the
-term binds it."""
+"""The HOL name at a position inside a backquoted term, whether the term
+binds it, and the types the term writes."""
 
 import re
+from collections.abc import Callable
 
 from hol_language_server_core.parser import HOL_TOKEN_RE
 
@@ -89,3 +90,93 @@ def hol_word_at(line: str, character: int) -> tuple[int, int] | None:
     if before is None or line[before[0]] in "()[]{},;.":
         return None
     return before
+
+
+# The type operators, loosest first, as in HOL Light's parser.ml:
+# `A->B`, `A+B` (sum), `A#B` (product), `A^N` (finite power).
+_TYPE_OPERATORS = ("->", "+", "#", "^")
+
+
+class _TypeReader:
+    """Reads a type from the tokens of a term, as HOL Light's parse_pretype
+    does, and records the spans of the names and numerals it holds. A name
+    after an operand is a type constructor (`num list`) only if is_type
+    says it is a type; one name per operand, as in HOL Light."""
+
+    def __init__(self, tokens: list[tuple[str, int, int]], is_type: Callable[[str], bool]) -> None:
+        self.tokens = tokens
+        self.is_type = is_type
+        self.names: list[tuple[int, int]] = []
+
+    def _value(self, i: int) -> str:
+        return self.tokens[i][0] if i < len(self.tokens) else ""
+
+    def read(self, i: int) -> int | None:
+        """The index after the type starting at i, or None if none starts there."""
+        return self._binary(i, 0)
+
+    def _binary(self, i: int, level: int) -> int | None:
+        if level == len(_TYPE_OPERATORS):
+            return self._application(i)
+        end = self._binary(i, level + 1)
+        while end is not None and self._value(end) == _TYPE_OPERATORS[level]:
+            mark = len(self.names)
+            right = self._binary(end + 1, level + 1)
+            if right is None:
+                # Not a type after the operator: the type ends before it.
+                del self.names[mark:]
+                break
+            end = right
+        return end
+
+    def _application(self, i: int) -> int | None:
+        end = self._atoms(i)
+        if end is None:
+            return None
+        value = self._value(end)
+        if _is_name(value) and self.is_type(value):
+            self.names.append(self.tokens[end][1:])
+            end += 1
+        return end
+
+    def _atoms(self, i: int) -> int | None:
+        """`(A)`, `(A,B)`, a name or a numeral."""
+        value = self._value(i)
+        if value == "(":
+            mark = len(self.names)
+            end = self.read(i + 1)
+            while end is not None and self._value(end) == ",":
+                end = self.read(end + 1)
+            if end is None or self._value(end) != ")":
+                del self.names[mark:]
+                return None
+            return end + 1
+        if _is_name(value) or value[:1].isdigit():
+            self.names.append(self.tokens[i][1:])
+            return i + 1
+        return None
+
+
+def _is_name(value: str) -> bool:
+    return value[:1].isalpha() or value[:1] == "_"
+
+
+def term_type_names(text: str, start: int, end: int,
+                    is_type: Callable[[str], bool]) -> list[tuple[int, int]]:
+    """Start and end of each name and numeral in the types of the term from
+    the backquote at start to end: the type after each `:` (`x:num`,
+    `(:real^N)`), or the whole term of a type quotation, `` `:num list` ``.
+    A name there is a type if a type of that name is made, else a type variable
+    (`A`, or `N` in `real^N`); is_type tells which, and so whether a name
+    after an operand applies a type constructor to it (`num list`)."""
+    body_end = end - 1 if text[end - 1:end] == "`" and end - 1 > start else end
+    tokens = [(m.group(0), m.start(), m.end()) for m in HOL_TOKEN_RE.finditer(text, start + 1, body_end)]
+    reader = _TypeReader(tokens, is_type)
+    i = 0
+    while i < len(tokens):
+        if tokens[i][0] == ":":
+            after = reader.read(i + 1)
+            i = after if after is not None else i + 1
+        else:
+            i += 1
+    return reader.names

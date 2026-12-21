@@ -1,0 +1,70 @@
+(* HOL types made in the project, and used in the types of terms.
+   Checked: in a type of a term, after a colon or in a whole type quotation,
+   Go to Definition and hover on a name go to the command making the type:
+   new_type, new_type_definition, define_type (which makes several, split
+   at semicolons) and new_type_abbrev. A name no type has is a type
+   variable, and goes nowhere. A constant named like a type is found outside
+   types only. After an operand, a name is a type constructor only if it
+   names a type, as in HOL Light; in brackets the operand is the same.
+   Completion in a type offers types. *)
+
+new_type("nat",0);;
+new_type ("tree", 1);;
+
+let point_tybij = new_type_definition "point" ("mk_point","dest_point") POINT_EXISTS;;
+
+let shape_INDUCT, shape_RECURSION = define_type
+  "shape = Circle point nat | Poly (point list);
+   colour = Red | Green";;
+
+new_type_abbrev("segment",`:point#point`);;
+
+let point = new_definition `point (x:nat) = x`;;
+
+let USES = `!p:point c:colour. Circle p n = Circle p n`;;
+
+(* goto: p:point +2 => point" ( *)
+(* goto: c:colour +2 => colour = Red *)
+(* hover: c:colour +2 =>
+Type `colour`
+```
+define_type "colour = Red | Green"
+``` *)
+(* hover: p:point +2 =>
+Type `point`
+```
+new_type_definition "point" ...
+``` *)
+
+let TREES = `!t:nat tree u:(N)tree v:N tree. T`;;
+
+(* goto: t:nat tree +2 => nat",0 *)
+(* goto: t:nat tree +6 => tree", 1 *)
+(* goto: u:(N)tree +3 => nowhere *)
+(* goto: u:(N)tree +5 => tree", 1 *)
+(* goto: v:N tree +4 => tree", 1 *)
+(* hover: t:nat tree +2 =>
+Type `nat`
+```
+new_type("nat",0)
+``` *)
+
+let QUOTED = `:segment->bool`;;
+let FUNCTIONS = `(f:A->nat) a = n`;;
+
+(* goto: :segment +1 => segment",` *)
+(* hover: :segment +1 =>
+Type `segment`
+```
+new_type_abbrev("segment",`:point#point`)
+``` *)
+(* goto: f:A +2 => nowhere *)
+(* goto: A->nat +3 => nat",0 *)
+
+let CONSTANT = `point 1 = 1 /\ !y:nat z. z = y`;;
+
+(* goto: point 1 => point (x:nat) = x *)
+(* goto: y:nat z +6 => nowhere *)
+(* complete: p:po => point:type *)
+(* complete: c:col => colour:type *)
+(* complete: = new_definition `poi => point:constant *)
