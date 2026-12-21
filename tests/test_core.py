@@ -249,6 +249,23 @@ def test_types_are_read_from_type_commands():
     assert "ind" not in parse_names(text) and "num_tydef:other:" in parse_names(text)
 
 
+def test_auto_record_types_skip_hol_comments():
+    # As s2n-bignum's arm/proofs/instruction.ml: HOL Light's lexer skips `//`
+    # comments, so their words are not in the fields' types.
+    text = (
+        'let st_INDUCT,st_RECURSION,st_COMPONENTS =\n'
+        '  define_auto_record_type\n'
+        '   "st =\n'
+        '     { PC: int64;            // the program counter\n'
+        '       events: event list    // Observable events\n'
+        '     }";;\n'
+    )
+    [st] = parse_text(text, "x.ml", CustomCommands()).types
+    assert (st.name, text[st.offset:st.offset + 2]) == ("st", "st")
+    assert st.content == 'define_auto_record_type "st = { PC: int64; events: event list }"'
+    assert st.type_parameters == ["int64", "event", "list"]
+
+
 def test_numeric_literals_are_not_identifiers():
     tokens = []
     parser = Parser("[0x48; 0x8b; 1_000; 2.5e3]", CustomCommands())

@@ -26,11 +26,16 @@ _TYPE_NAMING_COMMANDS = ("new_type", "new_type_definition", "new_basic_type_defi
                          "define_quotient_type", "new_type_abbrev")
 # These read `name = ...` clauses: `define_type "list = NIL | CONS A list"`,
 # and `define_type_raw (parse_inductive_type_specification "...")`.
-_TYPES_DEFINING_COMMANDS = ("define_type", "define_record_type", "parse_inductive_type_specification")
+# define_auto_record_type (Library/records.ml) is define_record_type, adding
+# the theorems of its components.
+_TYPES_DEFINING_COMMANDS = ("define_type", "define_record_type", "define_auto_record_type",
+                            "parse_inductive_type_specification")
 _TYPE_COMMANDS = frozenset(_TYPE_NAMING_COMMANDS + _TYPES_DEFINING_COMMANDS)
 # A name, or a numeral: `1` is the type of trivia.ml.
 _HOL_NAME = r"[A-Za-z_][\w']*"
 _HOL_TYPE_NAME_RE = re.compile(_HOL_NAME + r"|\d+")
+# HOL Light's lexer skips `//` to the end of the line (its comment_token).
+_HOL_LINE_COMMENT_RE = re.compile(r"//[^\n]*")
 _TYPE_CLAUSE_RE = re.compile(r"\s*(" + _HOL_NAME + r")\s*=")
 # After the name: `,0)` of new_type, `,`:real^2`)` of new_type_abbrev.
 _TYPE_COMMAND_REST_RE = re.compile(r"\s*,\s*(?:(\d+)|`[^`]*`)\s*\)")
@@ -971,6 +976,8 @@ class Parser(Lexer):
         start = string.start_pos + 1
         name = command.value or ""
         if name in _TYPES_DEFINING_COMMANDS:
+            # Blank out the comments, keeping the offsets.
+            text = _HOL_LINE_COMMENT_RE.sub(lambda m: " " * len(m.group(0)), text)
             # `;` separates types, but not inside the braces of a record.
             depth = 0
             clause_start = 0

@@ -2,7 +2,7 @@
    Checked: in a type of a term, after a colon or in a whole type quotation,
    Go to Definition and hover on a name go to the command making the type:
    new_type, new_type_definition, define_type (which makes several, split
-   at semicolons) and new_type_abbrev. A name no type has is a type
+   at semicolons), define_auto_record_type and new_type_abbrev. A name no type has is a type
    variable, and goes nowhere. A constant named like a type is found outside
    types only. After an operand, a name is a type constructor only if it
    names a type that takes arguments, or may (new_type_definition does not
@@ -23,6 +23,11 @@ new_type_abbrev("segment",`:point#point`);;
 
 let box_INDUCT, box_RECURSION = define_type "box = Box A nat";;
 
+let machine_INDUCT, machine_RECURSION, machine_COMPONENTS = define_auto_record_type
+  "machine = { pc: nat;          // the program counter
+               trace: nat tree   // Observable events
+             }";;
+
 let point = new_definition `point (x:nat) = x`;;
 
 let USES = `!p:point c:colour. Circle p n = Circle p n`;;
@@ -39,6 +44,11 @@ Type `point`
 ```
 new_type_definition "point" ...
 ``` *)
+
+let MACHINES = `!s:machine. !r:nat machine. T`;;
+
+(* goto: s:machine +2 => machine = { *)
+(* goto: r:nat machine +6 => nowhere *)
 
 let TREES = `!t:nat tree u:(N)tree v:N tree. T`;;
 
