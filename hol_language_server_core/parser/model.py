@@ -146,12 +146,27 @@ class ParseResult:
     load_path_updates: list[tuple[int, LoadPath]] = field(default_factory=list[tuple[int, LoadPath]])
 
 
-@dataclass
+@dataclass(init=False)
 class CustomCommands:
-    # A project's own command names, read like the built-in ones they stand for.
+    """A project's own command names, read like the built-in ones they stand for."""
+
     # Import commands (like `needs`)
-    imports: list[str] = field(default_factory=list)
-    # Theorem commands (like `prove`)
-    theorems: list[str] = field(default_factory=list)
+    imports: list[str]
+    # Prove commands (like `prove`): `let X = CMD (t, ...)` is a theorem whose
+    # statement is the first argument t. Not any function returning a
+    # theorem: the first argument must be its statement.
+    prove_commands: list[str]
     # Constant definition commands (like `new_definition`)
-    definitions: list[str] = field(default_factory=list)
+    definitions: list[str]
+
+    def __init__(self, imports: list[str] | None = None, prove_commands: list[str] | None = None,
+                 definitions: list[str] | None = None, *, theorems: list[str] | None = None) -> None:
+        self.imports = list(imports or [])
+        # `theorems` is the old name of `prove_commands`; both are taken.
+        self.prove_commands = [*(prove_commands or []), *(theorems or [])]
+        self.definitions = list(definitions or [])
+
+    @property
+    def theorems(self) -> list[str]:
+        """The old name of `prove_commands`."""
+        return self.prove_commands

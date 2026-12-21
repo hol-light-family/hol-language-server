@@ -20,10 +20,14 @@ The flags of the language server `hol-language-server`. Setup: [README](../READM
   - Default: `$HOLLIGHT_LOAD_PATH`, split at `:` (`;` on Windows), as HOL Light does. Giving the flag replaces it.
   - An initial `$/` is the HOL Light directory, and `$$` a real `$`. A relative directory is relative to the directory the server runs in; `.` is the directory of the file that has the `needs`.
   - `loads "..."` paths ignore it too.
-- `--custom-import`, `--custom-theorem`, `--custom-definition`: your project's own command names. Repeat each for several.
+- `--custom-import`, `--custom-prove-command`, `--custom-definition`: your project's own command names. Repeat each for several.
   - Use them when a project wraps the built-in commands, for example `let my_prove (t, tac) = prove (t, tac)`.
   - `--custom-import NAME`: `NAME "file.ml"` loads a file, like `needs`. It is searched the same way as `needs`.
-  - `--custom-theorem NAME`: `let X = NAME ...` is a theorem with a statement, like `prove`.
+  - `--custom-prove-command NAME`: a command used like `prove`, whose first argument is the statement of the theorem it returns. `let X = NAME (t, ...)` is then a theorem whose statement is `t`.
+    - Built in: `prove`, `VECTOR_ARITH`, `ARITH_RULE`, `REAL_ARITH`. `let X = time NAME (...)` is read the same way.
+    - The statement is read from the source: the term (or string) written as the first argument. When the first argument is an OCaml name, as in `NAME (tm, tac)`, the statement shown is that name.
+    - Not for any function returning a theorem. For `pick : int -> thm`, `let X = pick 3` has no statement to read, and `let X = pick i` would show `i` as one. Theorems made otherwise (`let X = CONJUNCT1 Y`, `let X = REWRITE_RULE [...] Y`) are read as plain values.
+    - `--custom-theorem` is its old name, still accepted.
   - `--custom-definition NAME`: `let X = NAME ...` is a constant definition, like `new_definition`.
   - Without them, these definitions are read as plain values with no statement, and those loads are not followed.
   - Each name must be a plain OCaml name (letters, digits, `_`, `'`). Anything else stops the server.
