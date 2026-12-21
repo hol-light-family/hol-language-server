@@ -4,7 +4,7 @@ binds it, and the types the term writes."""
 import re
 from collections.abc import Callable
 
-from hol_language_server_core.parser import HOL_TOKEN_RE
+from hol_language_server_core.parser import HOL_TOKEN_RE, is_hol_name
 
 # A binder and the names before its dot: `!x y.`, `?x.`, `?!x.`, `\x.`,
 # `@x.`, or a word: `forall x.`, `exists x.`, `existsunique x.`, `lambda x.`.
@@ -83,7 +83,10 @@ def hol_word_at(line: str, character: int) -> tuple[int, int] | None:
         if m.start() > character:
             break
         if character < m.end():
-            before = m.start(), m.end()
+            # At a bracket right after a name, `fib|)`: the name.
+            if not (m.start() == character and before is not None and before[1] == character
+                    and line[character] in "()[]{},;."):
+                before = m.start(), m.end()
             break
         if m.end() == character:
             before = m.start(), m.end()
@@ -120,11 +123,10 @@ class _TypeReader:
             return self._application(i)
         end = self._binary(i, level + 1)
         while end is not None and self._value(end) == _TYPE_OPERATORS[level]:
-            mark = len(self.names)
+            # A read that fails leaves no names behind (see _atoms).
             right = self._binary(end + 1, level + 1)
             if right is None:
                 # Not a type after the operator: the type ends before it.
-                del self.names[mark:]
                 break
             end = right
         return end
@@ -134,7 +136,7 @@ class _TypeReader:
         if end is None:
             return None
         value = self._value(end)
-        if _is_name(value) and self.is_constructor(value, self.tokens[end][1]):
+        if is_hol_name(value) and self.is_constructor(value, self.tokens[end][1]):
             self.names.append(self.tokens[end][1:])
             end += 1
         return end
@@ -151,14 +153,10 @@ class _TypeReader:
                 del self.names[mark:]
                 return None
             return end + 1
-        if _is_name(value) or value[:1].isdigit():
+        if is_hol_name(value) or value[:1].isdigit():
             self.names.append(self.tokens[i][1:])
             return i + 1
         return None
-
-
-def _is_name(value: str) -> bool:
-    return value[:1].isalpha() or value[:1] == "_"
 
 
 def term_type_names(text: str, start: int, end: int,

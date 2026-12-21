@@ -10,7 +10,7 @@ from hol_language_server_core.parser.lexer import (OCAML_KEYWORDS, Lexer, LexerS
                                                    comment_end, end_position, line_number)
 from hol_language_server_core.parser.model import (CustomCommands, Definition, DefinitionType, Dependency, LoadPath,
                                                    Module, OpenDecl, ParseResult)
-from hol_language_server_core.parser.terms import declared_infixes, term_constants
+from hol_language_server_core.parser.terms import declared_infixes, is_hol_name, term_constants
 from hol_language_server_core.text import CHAR_LITERAL, QUOTED_STRING_OPEN, Position, Range
 
 logger = logging.getLogger(__name__)
@@ -29,11 +29,13 @@ _TYPE_NAMING_COMMANDS = ("new_type", "new_type_definition", "new_basic_type_defi
 _TYPES_DEFINING_COMMANDS = ("define_type", "define_record_type", "parse_inductive_type_specification")
 _TYPE_COMMANDS = frozenset(_TYPE_NAMING_COMMANDS + _TYPES_DEFINING_COMMANDS)
 # A name, or a numeral: `1` is the type of trivia.ml.
-_HOL_TYPE_NAME_RE = re.compile(r"[A-Za-z_][\w']*|\d+")
-_TYPE_CLAUSE_RE = re.compile(r"\s*([A-Za-z_][\w']*)\s*=")
+_HOL_NAME = r"[A-Za-z_][\w']*"
+_HOL_TYPE_NAME_RE = re.compile(_HOL_NAME + r"|\d+")
+_TYPE_CLAUSE_RE = re.compile(r"\s*(" + _HOL_NAME + r")\s*=")
 # After the name: `,0)` of new_type, `,`:real^2`)` of new_type_abbrev.
 _TYPE_COMMAND_REST_RE = re.compile(r"\s*,\s*(?:(\d+)|`[^`]*`)\s*\)")
-_TYPE_SPEC_TOKEN_RE = re.compile(r"[A-Za-z_][\w']*|\d\w*|[^\sA-Za-z_\d]")
+_TYPE_SPEC_TOKEN_RE = re.compile(_HOL_NAME + r"|\d\w*|[^\sA-Za-z_\d]")
+_KERNEL_TYPE_RE = re.compile(r'"(' + _HOL_NAME + r')"\s*,\s*(\d+)')
 _KERNEL_TYPES_RE = re.compile(r"\s*=\s*ref\s*\[([^\]]*)\]")
 
 
@@ -56,7 +58,7 @@ def _argument_type_names(rhs: str) -> list[str]:
                 in_type = True
             elif token in (";", "}"):
                 in_type = False
-            elif in_type and _HOL_TYPE_NAME_RE.fullmatch(token) and not token[0].isdigit():
+            elif in_type and is_hol_name(token):
                 names.append(token)
         return names
     depth = 0
@@ -71,7 +73,7 @@ def _argument_type_names(rhs: str) -> list[str]:
         elif first:
             # The constructor: a name or a symbol (`%` in `cl = S | K | % cl cl`).
             first = False
-        elif _HOL_TYPE_NAME_RE.fullmatch(token) and not token[0].isdigit():
+        elif is_hol_name(token):
             names.append(token)
     return names
 
@@ -1012,7 +1014,7 @@ class Parser(Lexer):
         m = _KERNEL_TYPES_RE.match(self.text, token.end_pos)
         if m is None:
             return
-        for pair in re.finditer(r'"([A-Za-z_][\w\']*)"\s*,\s*(\d+)', m.group(1)):
+        for pair in _KERNEL_TYPE_RE.finditer(m.group(1)):
             self._add_type(pair.group(1), m.start(1) + pair.start(1),
                            f'the_type_constants: "{pair.group(1)}", arity {pair.group(2)}', int(pair.group(2)))
 

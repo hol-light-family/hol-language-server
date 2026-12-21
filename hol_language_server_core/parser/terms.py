@@ -23,7 +23,8 @@ _HOL_OPAQUE = _HOL_BINDERS | {"if", "let", "match", "function"}
 type _Tokens = list[tuple[str, int]]
 
 
-def _is_hol_name(token: str) -> bool:
+def is_hol_name(token: str) -> bool:
+    """Whether the HOL token is a name: it starts with a letter or `_`."""
     return token[:1].isalpha() or token[:1] == "_"
 
 
@@ -32,7 +33,7 @@ def _hol_tokens(term: str) -> _Tokens:
 
 
 def _is_hol_symbol(token: str) -> bool:
-    return not (_is_hol_name(token) or token[:1].isdigit()
+    return not (is_hol_name(token) or token[:1].isdigit()
                 or token in _HOL_OPEN or token in _HOL_CLOSE or token in (",", ";", ".", "~"))
 
 
@@ -79,7 +80,7 @@ def _strip_clause(tokens: _Tokens, bound: set[str]) -> _Tokens:
             dot = next((i for i, t in enumerate(tokens) if t[0] == "."), None)
             if dot is None:
                 return []
-            bound.update(t[0] for t in tokens[1:dot] if _is_hol_name(t[0]))
+            bound.update(t[0] for t in tokens[1:dot] if is_hol_name(t[0]))
             tokens = tokens[dot + 1:]
         else:
             break
@@ -115,13 +116,13 @@ def _head(lhs: _Tokens, infixes: set[str], bound: set[str]) -> tuple[str, int] |
     symbol = next((a[0] for a in atoms[1:] if len(a) == 1 and _is_hol_symbol(a[0][0])), None)
     if symbol is not None:
         return symbol
-    second = atoms[1][0] if len(atoms) >= 2 and len(atoms[1]) == 1 and _is_hol_name(atoms[1][0][0]) else None
+    second = atoms[1][0] if len(atoms) >= 2 and len(atoms[1]) == 1 and is_hol_name(atoms[1][0][0]) else None
     if second is not None and len(atoms) >= 3 and atoms[0][0][0] in bound:
         return second
     first = atoms[0]
     if len(first) == 1:
         tok = first[0][0]
-        return first[0] if (_is_hol_name(tok) or _is_hol_symbol(tok)) and tok not in _HOL_BINDERS else None
+        return first[0] if (is_hol_name(tok) or _is_hol_symbol(tok)) and tok not in _HOL_BINDERS else None
     if first[0][0] != "(":
         return None
     inner = first[1:_closing(first)]

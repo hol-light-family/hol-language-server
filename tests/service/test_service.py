@@ -6,7 +6,7 @@ import os
 import pytest
 from hol_server_paths import EXAMPLES, PROJECT, example_service, tactics_doc
 from lookups import check_lookup_comments
-from hol_language_server_core.service import HolLanguageService, term_type_names
+from hol_language_server_core.service import HolLanguageService, hol_word_at, term_type_names
 from hol_language_server_core.text import Position, TextDoc
 from hol_language_server_core.util import get_word_at_position
 
@@ -122,6 +122,21 @@ def test_constants_in_terms_go_to_their_definition():
     path = os.path.join(PROJECT, "constants.ml")
     service.index(path, True)
     check_lookup_comments(service, service.get_document(path), EXAMPLES)
+
+
+@pytest.mark.parametrize(("line", "character", "word"), [
+    ("fib x", 1, "fib"),
+    # Just after a name: the name, also before a bracket.
+    ("fib x", 3, "fib"),
+    ("(fib)", 4, "fib"),
+    ("[a;b]", 2, "a"),
+    # On a bracket with no name just before it: nothing.
+    ("(fib)", 0, None),
+    ("f (x)", 2, None),
+])
+def test_hol_word_at_takes_the_name_ending_at_the_cursor(line: str, character: int, word: str | None):
+    span = hol_word_at(line, character)
+    assert (line[span[0]:span[1]] if span else None) == word
 
 
 @pytest.mark.parametrize(("term", "names"), [

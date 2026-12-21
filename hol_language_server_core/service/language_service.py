@@ -183,12 +183,6 @@ class HolLanguageService:
             return None
         return found
 
-    def _constructor_starts_with(self, prefix: str, path: str) -> bool:
-        """Whether a type constructor the file sees starts with the prefix."""
-        deps = self.database.all_dependencies(path)
-        return any(self.database.type_arity(t) != 0
-                   for t in self.database.filter_types_by_name(lambda name: name.startswith(prefix), deps))
-
     def _in_type(self, doc: TextDoc, term: Token, word_start: int, prefix: str | None = None) -> bool:
         """Whether the name starting at word_start, in the term token, is in
         one of the term's types (`x:num`, `` `:num list` ``). With a prefix,
@@ -196,7 +190,10 @@ class HolLanguageService:
         (`num li`), if a type constructor starts with the prefix."""
         def is_constructor(name: str, offset: int) -> bool:
             if prefix is not None and offset == word_start:
-                return self._constructor_starts_with(prefix, doc.path)
+                deps = self.database.all_dependencies(doc.path)
+                typed = prefix
+                return self.database.has_type_constructor(
+                    self.database.filter_types_by_name(lambda n: n.startswith(typed), deps))
             return self.database.is_type_constructor(name, doc.path)
         spans = term_type_names(doc.text, term.start_pos, term.end_pos, is_constructor)
         return any(start == word_start for start, _ in spans)
@@ -366,10 +363,6 @@ class HolLanguageService:
         offset = doc.offset_at(position)
         line = doc.line_at(position.line)
         span = hol_word_at(line, position.character)
-        if span is None and position.character > 0:
-            # Typing just before a bracket, `(fib|)`: the name ending at the cursor.
-            before = hol_word_at(line, position.character - 1)
-            span = before if before is not None and before[1] == position.character else None
         if span is None:
             return []
         begin, end = span

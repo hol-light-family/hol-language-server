@@ -24,7 +24,7 @@ from hol_language_server_core.parser.model import (
     ParseResult,
 )
 from hol_language_server_core.parser.statements import Parser, parse_text
-from hol_language_server_core.parser.terms import HOL_TOKEN_RE, declared_infixes, term_constants
+from hol_language_server_core.parser.terms import HOL_TOKEN_RE, declared_infixes, is_hol_name, term_constants
 
 __all__ = [
     "DEFINITION_TYPE_NAMES",
@@ -44,6 +44,7 @@ __all__ = [
     "Token",
     "TokenType",
     "declared_infixes",
+    "is_hol_name",
     "parse_text",
     "skip_comments",
     "term_constants",

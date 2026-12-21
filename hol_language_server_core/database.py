@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
 from hol_language_server_core import util
@@ -180,23 +180,24 @@ class Database:
                 mods.extend(m for m in items if deps is None or m.get_file_path() in deps)
         return defs, mods
 
+    @staticmethod
+    def _filter_by_name(index: dict[str, list[Definition]], predicate: Callable[[str], bool],
+                        deps: set[str]) -> list[Definition]:
+        found: list[Definition] = []
+        for name, items in index.items():
+            if predicate(name):
+                found.extend(d for d in items if d.get_file_path() in deps)
+        return found
+
     def filter_constants_by_name(self, predicate: Callable[[str], bool],
                                  deps: set[str]) -> list[Definition]:
         """HOL constants whose names satisfy the predicate, in deps."""
-        found: list[Definition] = []
-        for name, items in self._constant_index.items():
-            if predicate(name):
-                found.extend(c for c in items if c.get_file_path() in deps)
-        return found
+        return self._filter_by_name(self._constant_index, predicate, deps)
 
     def filter_types_by_name(self, predicate: Callable[[str], bool],
                              deps: set[str]) -> list[Definition]:
         """HOL types whose names satisfy the predicate, in deps."""
-        found: list[Definition] = []
-        for name, items in self._type_index.items():
-            if predicate(name):
-                found.extend(t for t in items if t.get_file_path() in deps)
-        return found
+        return self._filter_by_name(self._type_index, predicate, deps)
 
     def search_dirs(self, file_path: str, offset: int, hol_path: str, root_paths: list[str]) -> list[str]:
         """The directories a load at the offset of the file searches."""
@@ -493,15 +494,17 @@ class Database:
             and (definition.module in modules if definition.module is not None else allow_global)
         ]
 
+    def _find(self, index: dict[str, list[Definition]], name: str, file_path: str) -> list[Definition]:
+        deps = self.all_dependencies(file_path)
+        return [d for d in index.get(name, []) if d.get_file_path() in deps]
+
     def find_constants(self, name: str, file_path: str) -> list[Definition]:
         """HOL constants of the name that the file or its dependencies define."""
-        deps = self.all_dependencies(file_path)
-        return [c for c in self._constant_index.get(name, []) if c.get_file_path() in deps]
+        return self._find(self._constant_index, name, file_path)
 
     def find_types(self, name: str, file_path: str) -> list[Definition]:
         """HOL types of the name that the file or its dependencies make."""
-        deps = self.all_dependencies(file_path)
-        return [t for t in self._type_index.get(name, []) if t.get_file_path() in deps]
+        return self._find(self._type_index, name, file_path)
 
     def type_arity(self, hol_type: Definition) -> int | None:
         """How many arguments the type takes, or None when the source does not
@@ -512,12 +515,16 @@ class Database:
         return sum(1 for name in hol_type.type_parameters
                    if not self.find_types(name, hol_type.get_file_path()))
 
+    def has_type_constructor(self, types: Iterable[Definition]) -> bool:
+        """Whether one of the types takes arguments, or might (its arity is
+        unknown), so that its name after an operand in a type applies it to
+        the operand (`num list`). As HOL Light's parser, which takes a name
+        there as a constructor only if its arity is above 0."""
+        return any(self.type_arity(t) != 0 for t in types)
+
     def is_type_constructor(self, name: str, file_path: str) -> bool:
-        """Whether the name, after an operand in a type of the file's terms,
-        can apply a type to it (`num list`): some type of the name takes
-        arguments, or might (its arity is unknown). As HOL Light's parser,
-        which takes a name there as a constructor only if its arity is above 0."""
-        return any(self.type_arity(t) != 0 for t in self.find_types(name, file_path))
+        """Whether a type of the name the file sees is a type constructor (has_type_constructor)."""
+        return self.has_type_constructor(self.find_types(name, file_path))
 
     def find_all_by_name(self, name: str,
                          deps: set[str] | None = None) -> tuple[list[Definition], list[Module]]:
