@@ -82,7 +82,7 @@ Directories from `--load-path` or the `HOLLIGHT_LOAD_PATH` environment variable 
   - `rootPaths` (list of text): where `needs` paths are searched. The load path has no setting here: use the flag or the environment variable.
   - `autoIndex` (true/false): read each file as it is opened or edited. Default true.
   - `indexWorkspace` (true/false): read every `.ml`/`.hl` file of the workspace at startup. Default true.
-  - `customImports`, `customTheorems`, `customDefinitions` (lists of text): your project's own command names, the same as the `--custom-*` flags.
+  - `customImports`, `customProveCommands`, `customDefinitions` (lists of text): your project's own command names, the same as `--custom-import`, `--custom-prove-command` and `--custom-definition`. `customTheorems` is the old name of `customProveCommands`, still accepted; when both are given, both lists are taken.
   - `extraDependencies` (text): the JSON file of loads the sources do not write, the same as `--extra-dependencies`.
   - Any other setting, or a value of the wrong type, stops startup with the reason.
 - Defaults when nothing is set.

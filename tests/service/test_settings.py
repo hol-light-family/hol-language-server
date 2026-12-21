@@ -32,6 +32,7 @@ def test_settings_from_options_rejects_bad_settings():
         ({"rootPaths": "."}, "rootPaths must be a list"),
         ({"rootPaths": [1]}, "rootPaths must hold strings"),
         ({"customImports": "my_needs"}, "customImports must be a list"),
+        ({"customProveCommands": ["my prove"]}, "is not an OCaml identifier"),
         ({"customTheorems": ["my prove"]}, "is not an OCaml identifier"),
         ({"customDefinitions": [3]}, "is not an OCaml identifier"),
     ]:
@@ -55,12 +56,35 @@ def test_root_paths_reject_unknown_and_unset_placeholders():
 def test_custom_commands_come_from_options_and_flags():
     base = default_settings()
     settings = settings_from_options(
-        {"customImports": ["my_needs"], "customTheorems": ["my_prove"], "customDefinitions": []}, base
+        {"customImports": ["my_needs"], "customProveCommands": ["my_prove"], "customDefinitions": []},
+        base,
     )
-    assert settings.custom_commands == CustomCommands(imports=["my_needs"], theorems=["my_prove"])
+    assert settings.custom_commands == CustomCommands(imports=["my_needs"], prove_commands=["my_prove"])
     settings, _ = parse_settings(["--custom-import", "my_needs", "--custom-import", "load_proof",
                                   "--custom-definition", "my_define"], None)
     assert settings.custom_commands == CustomCommands(imports=["my_needs", "load_proof"],
                                                       definitions=["my_define"])
     with pytest.raises(ValueError, match="--custom-theorem: 'a.b' is not an OCaml identifier"):
         parse_settings(["--custom-theorem", "a.b"], None)
+
+
+def test_custom_theorem_is_the_old_name_of_custom_prove_command():
+    base = default_settings()
+    settings = settings_from_options({"customTheorems": ["old_prove"]}, base)
+    assert settings.custom_commands.prove_commands == ["old_prove"]
+    # Given both names, the server takes both lists.
+    settings = settings_from_options(
+        {"customProveCommands": ["my_prove"], "customTheorems": ["old_prove"]}, base
+    )
+    assert settings.custom_commands.prove_commands == ["my_prove", "old_prove"]
+    # Setting neither keeps the base commands.
+    base.custom_commands = CustomCommands(prove_commands=["kept"])
+    assert settings_from_options({"customImports": []}, base).custom_commands.prove_commands == ["kept"]
+    settings, _ = parse_settings(["--custom-prove-command", "my_prove",
+                                  "--custom-theorem", "old_prove"], None)
+    assert settings.custom_commands.prove_commands == ["my_prove", "old_prove"]
+    # The Python name `theorems` reads the same list.
+    assert settings.custom_commands.theorems == ["my_prove", "old_prove"]
+    assert CustomCommands(theorems=["t"]) == CustomCommands(prove_commands=["t"])
+    with pytest.raises(ValueError, match="--custom-prove-command: 'a.b' is not an OCaml identifier"):
+        parse_settings(["--custom-prove-command", "a.b"], None)

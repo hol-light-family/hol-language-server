@@ -76,7 +76,7 @@ class Parser(Lexer):
             return re.compile("^(?:" + "|".join(words) + ")$")
 
         self._import_re = mk(["needs", "loads", "loadt", *custom.imports])
-        self._theorem_re = mk(["prove", "VECTOR_ARITH", "ARITH_RULE", "REAL_ARITH", *custom.theorems])
+        self._theorem_re = mk(["prove", "VECTOR_ARITH", "ARITH_RULE", "REAL_ARITH", *custom.prove_commands])
         self._definition_re = mk(["new_definition", "new_basic_definition", "define", *custom.definitions])
         self._def_other_re = mk(["new_recursive_definition"])
         self._inductive_re = mk(["new_inductive_definition"])

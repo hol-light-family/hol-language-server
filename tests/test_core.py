@@ -124,7 +124,7 @@ def parse_names(text: str, custom: CustomCommands | None = None) -> list[str]:
 
 def test_custom_commands_read_like_the_built_in_ones():
     text = "my_needs \"lib.ml\";;\nlet A = my_prove(`p`, TAC);;\nlet d = my_define `c = 1`;;\n"
-    custom = CustomCommands(imports=["my_needs"], theorems=["my_prove"], definitions=["my_define"])
+    custom = CustomCommands(imports=["my_needs"], prove_commands=["my_prove"], definitions=["my_define"])
     assert parse_names(text) == ["A:other:", "d:other:"]
     assert parse_names(text, custom) == ["A:theorem:p", "d:definition:c = 1"]
     assert [d.name for d in parse_text(text, "x.ml", custom).dependencies] == ["lib.ml"]

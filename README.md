@@ -26,7 +26,7 @@ The server takes the non-REPL settings of vscode-hol-light as flags. Most setups
 
 If your project loads files from directories HOL Light finds through `load_path`, name them with `--load-path` or `$HOLLIGHT_LOAD_PATH`.
 
-If your project wraps `needs`, `prove` or `new_definition` in commands of its own, name them with `--custom-import`, `--custom-theorem` and `--custom-definition`.
+If your project wraps `needs`, `prove` or `new_definition` in commands of its own, name them with `--custom-import`, `--custom-prove-command` and `--custom-definition`. A prove command is one whose first argument is the statement of the theorem it returns, like `prove`; `--custom-theorem` is its old name.
 
 If your project's files use files they never load, because a build script loads them first, list those loads in a JSON file and name it with `--extra-dependencies`.
 

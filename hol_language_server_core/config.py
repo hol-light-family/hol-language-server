@@ -38,7 +38,7 @@ class Settings:
 
 # The editor settings and the type each must have.
 _OPTION_TYPES = {"path": str, "rootPaths": list, "autoIndex": bool, "indexWorkspace": bool,
-                 "customImports": list, "customTheorems": list, "customDefinitions": list,
+                 "customImports": list, "customProveCommands": list, "customTheorems": list, "customDefinitions": list,
                  "extraDependencies": str}
 
 # A command name is an OCaml identifier, since the parser matches it as one.
@@ -93,8 +93,11 @@ def parse_settings(argv: list[str] | None, description: str | None) -> tuple[Set
     parser.add_argument("--no-index-workspace", action="store_true")
     parser.add_argument("--custom-import", action="append", default=[],
                         help="a command that loads a file like `needs` (repeatable)")
-    parser.add_argument("--custom-theorem", action="append", default=[],
-                        help="a command that proves a theorem like `prove` (repeatable)")
+    parser.add_argument("--custom-prove-command", action="append", default=[],
+                        help="a command whose first argument is the statement of the theorem it returns, "
+                             "like `prove` (repeatable)")
+    # The old name of --custom-prove-command.
+    parser.add_argument("--custom-theorem", action="append", default=[], help=argparse.SUPPRESS)
     parser.add_argument("--custom-definition", action="append", default=[],
                         help="a command that defines a constant like `new_definition` (repeatable)")
     parser.add_argument("--extra-dependencies", default="",
@@ -113,10 +116,22 @@ def parse_settings(argv: list[str] | None, description: str | None) -> tuple[Set
     settings.extra_dependencies = args.extra_dependencies
     settings.custom_commands = CustomCommands(
         imports=_command_names(args.custom_import, "--custom-import"),
-        theorems=_command_names(args.custom_theorem, "--custom-theorem"),
+        prove_commands=[*_command_names(args.custom_prove_command, "--custom-prove-command"),
+                        *_command_names(args.custom_theorem, "--custom-theorem")],
         definitions=_command_names(args.custom_definition, "--custom-definition"),
     )
     return settings, args.workspace is not None
+
+
+def _prove_commands(options: dict[str, object], base: list[str]) -> list[str]:
+    """customProveCommands and its old name customTheorems, together; the base
+    when neither is set."""
+    if "customProveCommands" not in options and "customTheorems" not in options:
+        return base
+    names: list[str] = []
+    for key in ("customProveCommands", "customTheorems"):
+        names += _command_names(options.get(key, []), f"hol-light setting {key}")  # type: ignore[arg-type]
+    return names
 
 
 def settings_from_options(options: object, base: Settings) -> Settings:
@@ -146,8 +161,7 @@ def settings_from_options(options: object, base: Settings) -> Settings:
         custom_commands=CustomCommands(
             imports=_command_names(options.get("customImports", base.custom_commands.imports),
                                    "hol-light setting customImports"),
-            theorems=_command_names(options.get("customTheorems", base.custom_commands.theorems),
-                                    "hol-light setting customTheorems"),
+            prove_commands=_prove_commands(options, base.custom_commands.prove_commands),
             definitions=_command_names(options.get("customDefinitions", base.custom_commands.definitions),
                                        "hol-light setting customDefinitions"),
         ),
