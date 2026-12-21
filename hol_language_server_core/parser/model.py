@@ -37,6 +37,9 @@ class DefinitionType(IntEnum):
     other = 3
     # A HOL constant, introduced by a definition's term.
     constant = 4
+    # A HOL type, made by a command such as `new_type_definition` or
+    # `define_type`, or a type abbreviation (`new_type_abbrev`).
+    hol_type = 5
 
 
 DEFINITION_TYPE_NAMES = {
@@ -45,6 +48,7 @@ DEFINITION_TYPE_NAMES = {
     DefinitionType.term: "term",
     DefinitionType.other: "value",
     DefinitionType.constant: "constant",
+    DefinitionType.hol_type: "type",
 }
 
 
@@ -66,6 +70,14 @@ class Definition:
         self.source_range: Range | None = None
         # Constants only: the OCaml name of the definition introducing it.
         self.defined_by: str | None = None
+        # Types only: how many arguments the type takes, when the source says
+        # (new_type, the kernel's types; 0 for an abbreviation, which never
+        # takes any). None when it does not (new_type_definition).
+        self.type_arity: int | None = None
+        # Types of define_type only: the names in the constructors' argument
+        # types, other than the types it makes. Those that are not types are
+        # its type variables, so their number is its arity.
+        self.type_parameters: list[str] | None = None
         self._file_path = file_path
 
     def get_file_path(self) -> str:
@@ -89,6 +101,9 @@ class Definition:
             return "```\n`" + self.content + "`\n```"
         if self.def_type == DefinitionType.constant:
             return f"Constant `{self.name}`, defined by `{self.defined_by}`\n```\n`|- {self.content}`\n```"
+        if self.def_type == DefinitionType.hol_type:
+            # content: the command that makes the type, as written.
+            return f"Type `{self.name}`\n```\n{self.content}\n```"
         text = f"*{self.name}*"
         if self.content:
             # content represents type
@@ -142,6 +157,8 @@ class ParseResult:
     global_module: Module
     # HOL constants the definitions introduce, found in their terms.
     constants: list[Definition] = field(default_factory=list[Definition])
+    # HOL types the file makes (new_type, define_type, ...).
+    types: list[Definition] = field(default_factory=list[Definition])
     # The `load_path` after each statement updating it, with the statement's end offset.
     load_path_updates: list[tuple[int, LoadPath]] = field(default_factory=list[tuple[int, LoadPath]])
 

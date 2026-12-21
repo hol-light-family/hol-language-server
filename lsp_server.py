@@ -37,6 +37,7 @@ _COMPLETION_KINDS = {
     "definition": lsp.CompletionItemKind.Function,
     "term": lsp.CompletionItemKind.Constant,
     "constant": lsp.CompletionItemKind.Constant,
+    "type": lsp.CompletionItemKind.Class,
     "value": lsp.CompletionItemKind.Variable,
     "module": lsp.CompletionItemKind.Module,
     "file": lsp.CompletionItemKind.File,

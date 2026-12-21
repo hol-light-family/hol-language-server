@@ -6,7 +6,7 @@ import os
 import pytest
 from hol_server_paths import EXAMPLES, PROJECT, example_service, tactics_doc
 from lookups import check_lookup_comments
-from hol_language_server_core.service import HolLanguageService
+from hol_language_server_core.service import HolLanguageService, hol_word_at, term_type_names
 from hol_language_server_core.text import Position, TextDoc
 from hol_language_server_core.util import get_word_at_position
 
@@ -120,6 +120,55 @@ def test_a_parameter_named_like_a_global_is_the_parameter():
 def test_constants_in_terms_go_to_their_definition():
     service = example_service()
     path = os.path.join(PROJECT, "constants.ml")
+    service.index(path, True)
+    check_lookup_comments(service, service.get_document(path), EXAMPLES)
+
+
+@pytest.mark.parametrize(("line", "character", "word"), [
+    ("fib x", 1, "fib"),
+    # Just after a name: the name, also before a bracket.
+    ("fib x", 3, "fib"),
+    ("(fib)", 4, "fib"),
+    ("[a;b]", 2, "a"),
+    # On a bracket with no name just before it: nothing.
+    ("(fib)", 0, None),
+    ("f (x)", 2, None),
+])
+def test_hol_word_at_takes_the_name_ending_at_the_cursor(line: str, character: int, word: str | None):
+    span = hol_word_at(line, character)
+    assert (line[span[0]:span[1]] if span else None) == word
+
+
+@pytest.mark.parametrize(("term", "names"), [
+    # A type quotation, and a type after a colon.
+    ("`:num`", ["num"]),
+    ("`\\x:real^3. vec 0`", ["real", "3"]),
+    ("`(:real^N)`", ["real", "N"]),
+    # A type constructor after its argument; in brackets the same.
+    ("`:num list`", ["num", "list"]),
+    ("`:(N)list`", ["N", "list"]),
+    ("`:(A,B)prod`", ["A", "B", "prod"]),
+    ("`(f:real^N->bool) x`", ["real", "N", "bool"]),
+    # A name that is not a type ends the type: it is not a constructor.
+    ("`!x:num y. x = y`", ["num"]),
+    ("`!(x:A#B) y:1. P`", ["A", "B", "1"]),
+    # One constructor per operand, as in HOL Light: `(num list) list` needs brackets.
+    ("`x:num list list`", ["num", "list"]),
+    # A type that takes no arguments is no constructor: the variable `bool`.
+    ("`!x:num bool. bool`", ["num"]),
+    # An operator with no type after it is not part of the type.
+    ("`&n:real + &1`", ["real"]),
+    ("`real x`", []),
+])
+def test_term_type_names_read_types_as_hol_light_does(term: str, names: list[str]):
+    constructors = {"list", "prod"}
+    spans = term_type_names(term, 0, len(term), lambda name, _: name in constructors)
+    assert [term[start:end] for start, end in spans] == names
+
+
+def test_names_in_types_go_to_the_types():
+    service = example_service()
+    path = os.path.join(PROJECT, "types.ml")
     service.index(path, True)
     check_lookup_comments(service, service.get_document(path), EXAMPLES)
 

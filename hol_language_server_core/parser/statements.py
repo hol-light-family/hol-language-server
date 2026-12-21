@@ -10,7 +10,7 @@ from hol_language_server_core.parser.lexer import (OCAML_KEYWORDS, Lexer, LexerS
                                                    comment_end, end_position, line_number)
 from hol_language_server_core.parser.model import (CustomCommands, Definition, DefinitionType, Dependency, LoadPath,
                                                    Module, OpenDecl, ParseResult)
-from hol_language_server_core.parser.terms import declared_infixes, term_constants
+from hol_language_server_core.parser.terms import declared_infixes, is_hol_name, term_constants
 from hol_language_server_core.text import CHAR_LITERAL, QUOTED_STRING_OPEN, Position, Range
 
 logger = logging.getLogger(__name__)
@@ -20,11 +20,62 @@ _CLOSE_BRACKETS = (")", "]", "|]", "}")
 # Keywords whose block an `end` closes.
 _BLOCK_OPENERS = ("begin", "struct", "sig", "object")
 
+# Commands making HOL types, with the name or names in a string argument.
+# These name one type: `new_type("ind",0)`, `new_basic_type_definition "num" ...`.
+_TYPE_NAMING_COMMANDS = ("new_type", "new_type_definition", "new_basic_type_definition",
+                         "define_quotient_type", "new_type_abbrev")
+# These read `name = ...` clauses: `define_type "list = NIL | CONS A list"`,
+# and `define_type_raw (parse_inductive_type_specification "...")`.
+_TYPES_DEFINING_COMMANDS = ("define_type", "define_record_type", "parse_inductive_type_specification")
+_TYPE_COMMANDS = frozenset(_TYPE_NAMING_COMMANDS + _TYPES_DEFINING_COMMANDS)
+# A name, or a numeral: `1` is the type of trivia.ml.
+_HOL_NAME = r"[A-Za-z_][\w']*"
+_HOL_TYPE_NAME_RE = re.compile(_HOL_NAME + r"|\d+")
+_TYPE_CLAUSE_RE = re.compile(r"\s*(" + _HOL_NAME + r")\s*=")
+# After the name: `,0)` of new_type, `,`:real^2`)` of new_type_abbrev.
+_TYPE_COMMAND_REST_RE = re.compile(r"\s*,\s*(?:(\d+)|`[^`]*`)\s*\)")
+_TYPE_SPEC_TOKEN_RE = re.compile(_HOL_NAME + r"|\d\w*|[^\sA-Za-z_\d]")
+_KERNEL_TYPE_RE = re.compile(r'"(' + _HOL_NAME + r')"\s*,\s*(\d+)')
+_KERNEL_TYPES_RE = re.compile(r"\s*=\s*ref\s*\[([^\]]*)\]")
+
 
 def parse_text(text: str, file_path: str, custom: CustomCommands,
                infixes: frozenset[str] = frozenset()) -> ParseResult:
     """infixes: infix names declared outside the file (it may declare its own)."""
     return Parser(text, custom, infixes).parse(file_path)
+
+
+def _argument_type_names(rhs: str) -> list[str]:
+    """The names in the argument types of a define_type clause's right side:
+    after each constructor in `NIL | CONS A list`, after each `:` in a
+    record's `{ x: num; y: num }`."""
+    names: list[str] = []
+    tokens = _TYPE_SPEC_TOKEN_RE.findall(rhs)
+    if tokens[:1] == ["{"]:
+        in_type = False
+        for token in tokens:
+            if token == ":":
+                in_type = True
+            elif token in (";", "}"):
+                in_type = False
+            elif in_type and is_hol_name(token):
+                names.append(token)
+        return names
+    depth = 0
+    first = True
+    for token in tokens:
+        if token == "(":
+            depth += 1
+        elif token == ")":
+            depth -= 1
+        elif token == "|" and depth == 0:
+            first = True
+        elif first:
+            # The constructor: a name or a symbol (`%` in `cl = S | K | % cl cl`).
+            first = False
+        elif is_hol_name(token):
+            names.append(token)
+    return names
 
 
 def _skip_re(search_module_end: bool) -> re.Pattern[str]:
@@ -83,6 +134,8 @@ class Parser(Lexer):
         # Infix names, to find the head of `x IN s = ...`.
         self._infixes = declared_infixes(text) | infixes
         self._constants: list[Definition] = []
+        self._types: list[Definition] = []
+        self._uri = ""
 
     def skip_to_next_statement(self, search_module_end: bool, item_indent: int) -> None:
         # The next call skips the current token. Do not check for `module`
@@ -840,15 +893,32 @@ class Parser(Lexer):
 
     def _scan_imports(self, dependencies: list[Dependency]) -> list[tuple[int, LoadPath]]:
         """Record every import call with its string argument, wherever it
-        sits, under the load path at that point. Returns the load path updates."""
+        sits, under the load path at that point, and every type a type
+        command with a string argument makes (`_add_types`). Returns the
+        load path updates."""
         state = self.save_state()
         prev: Token | None = None
+        # A type command, and whether its `(` has been read.
+        type_command: Token | None = None
+        type_paren = False
         load_path = LoadPath()
         updates: list[tuple[int, LoadPath]] = []
         while True:
             token = self.next_token()
             if token.type == TokenType.eof:
                 break
+            if token.type != TokenType.comment:
+                if type_command is not None and token.type == TokenType.string and self.text[token.start_pos] == '"':
+                    self._add_types(type_command, token)
+                    type_command = None
+                elif type_command is not None and token.value == "(" and not type_paren:
+                    type_paren = True
+                else:
+                    type_command = None
+                    if token.type == TokenType.identifier and token.value in _TYPE_COMMANDS:
+                        type_command, type_paren = token, False
+                    elif token.value == "the_type_constants":
+                        self._add_kernel_types(token)
             if token.value == "load_path":
                 update = _LOAD_PATH_UPDATE_RE.match(self.text, token.end_pos)
                 if update is not None:
@@ -884,10 +954,76 @@ class Parser(Lexer):
         self.reset_state(state)
         return updates
 
+    def _add_type(self, name: str, offset: int, content: str, arity: int | None = None) -> Definition:
+        line = line_number(self._line_starts, offset)
+        made = Definition(name, DefinitionType.hol_type, " ".join(content.split()), None,
+                          offset, self._uri, Position(line, offset - self._line_starts[line]))
+        made.type_arity = arity
+        self._types.append(made)
+        return made
+
+    def _add_types(self, command: Token, string: Token) -> None:
+        """The types the type command makes, given its string argument:
+        `new_type("ind",0)`, `new_type_definition "real" ...`, `new_type_abbrev("point",`:real^2`)`,
+        and each `name = ...` of `define_type "list = NIL | CONS A list"`,
+        where `;` separates several."""
+        text = string.get_value(self.text)[1:-1]
+        start = string.start_pos + 1
+        name = command.value or ""
+        if name in _TYPES_DEFINING_COMMANDS:
+            # `;` separates types, but not inside the braces of a record.
+            depth = 0
+            clause_start = 0
+            made: list[Definition] = []
+            # The names in the constructors' argument types, for all of them.
+            parameters: list[str] = []
+            for i, char in enumerate(text + ";"):
+                if char in "({":
+                    depth += 1
+                elif char in ")}":
+                    depth -= 1
+                elif char == ";" and depth <= 0:
+                    clause = text[clause_start:i]
+                    m = _TYPE_CLAUSE_RE.match(clause)
+                    if m is not None:
+                        made.append(self._add_type(m.group(1), start + clause_start + m.start(1),
+                                                   f'{name} "{clause.strip()}"'))
+                        parameters += _argument_type_names(clause[m.end():])
+                    clause_start = i + 1
+            names = {t.name for t in made}
+            shared = list(dict.fromkeys(p for p in parameters if p not in names))
+            for t in made:
+                t.type_parameters = shared
+            return
+        if not _HOL_TYPE_NAME_RE.fullmatch(text):
+            return
+        content = self.text[command.start_pos:string.end_pos]
+        # The arity of `new_type`, the type of `new_type_abbrev`.
+        rest = _TYPE_COMMAND_REST_RE.match(self.text, string.end_pos)
+        content += rest.group(0) if rest is not None else " ..."
+        arity: int | None = None
+        if name == "new_type_abbrev":
+            # An abbreviation is never a type constructor (HOL Light's get_type_arity fails on it).
+            arity = 0
+        elif name == "new_type" and rest is not None and rest.group(1) is not None:
+            arity = int(rest.group(1))
+        self._add_type(text, start, content, arity)
+
+    def _add_kernel_types(self, token: Token) -> None:
+        """The types of the kernel's `the_type_constants = ref ["bool",0; "fun",2]`."""
+        m = _KERNEL_TYPES_RE.match(self.text, token.end_pos)
+        if m is None:
+            return
+        for pair in _KERNEL_TYPE_RE.finditer(m.group(1)):
+            self._add_type(pair.group(1), m.start(1) + pair.start(1),
+                           f'the_type_constants: "{pair.group(1)}", arity {pair.group(2)}', int(pair.group(2)))
+
     def parse(self, uri: str) -> ParseResult:
         self.pos = 0
         self._cur = None
         self._constants = []
+        self._types = []
+        self._uri = uri
 
         global_module = Module("", None, 0, uri, Position(0, 0))
         definitions: list[Definition] = []
@@ -993,7 +1129,8 @@ class Parser(Lexer):
                 unclosed.append(mod)
                 self._report(f"Unclosed module: {mod.name}", mod.start, uri)
 
-        return ParseResult(definitions, modules, dependencies, global_module, self._constants, load_path_updates)
+        return ParseResult(definitions, modules, dependencies, global_module, constants=self._constants,
+                           types=self._types, load_path_updates=load_path_updates)
 
     def _report(self, message: str, token_or_offset: Token | int | None, uri: str) -> None:
         """Warn about something the parser skipped or misread."""
