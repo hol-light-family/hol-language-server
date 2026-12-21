@@ -392,3 +392,80 @@ def test_extra_dependencies_come_from_flags_and_options():
     assert settings_from_options({}, settings).extra_dependencies == "deps.json"
     with pytest.raises(ValueError, match="extraDependencies must be a str"):
         settings_from_options({"extraDependencies": ["x"]}, settings)
+
+
+def chain_service(workspace: Path, extra: str = "deps.json") -> HolLanguageService:
+    """A workspace where b.ml uses a.ml, which only deps.json loads before it."""
+    (workspace / "deps.json").write_text('{"b.ml": ["a.ml"]}')
+    (workspace / "b.ml").write_text("let b = a_value;;\n")
+    settings = default_settings()
+    settings.hol_path = HOL
+    settings.workspace = str(workspace)
+    settings.extra_dependencies = extra
+    return HolLanguageService(settings)
+
+
+def b_goes_to(service: HolLanguageService, workspace: Path) -> list[str]:
+    doc = service.get_document(str(workspace / "b.ml"))
+    return [target.path for target in service.definition(doc, Position(0, 9))]
+
+
+def test_an_extra_load_whose_file_is_deleted_is_left_out_not_missing(tmp_path: Path):
+    (tmp_path / "a.ml").write_text("let a_value = 1;;\n")
+    service = chain_service(tmp_path)
+    # b.ml is indexed from disk, as a load of c.ml, so indexing c.ml again
+    # finds it unchanged and only resolves its loads again.
+    (tmp_path / "c.ml").write_text('needs "b.ml";;\n')
+    c, b = str(tmp_path / "c.ml"), str(tmp_path / "b.ml")
+    service.index(c, True)
+    assert b_goes_to(service, tmp_path) == [str(tmp_path / "a.ml")]
+    (tmp_path / "a.ml").unlink()
+    assert service.index(c, True) == []
+    assert service.missing_loads(b)[b] == []
+    file = service.database.get_file_index(b)
+    assert file is not None and file.dependencies == []
+
+
+def test_an_extra_load_whose_file_is_created_is_indexed_on_the_next_edit(tmp_path: Path):
+    service = chain_service(tmp_path)
+    b = str(tmp_path / "b.ml")
+    service.index(b, True)
+    assert b_goes_to(service, tmp_path) == []
+    (tmp_path / "a.ml").write_text("let a_value = 1;;\n")
+    # An edit that changes no load takes the quick path of indexing.
+    service.open_document(b, "let b = a_value;;\nlet c = 1;;\n")
+    service.index(b, False)
+    assert b_goes_to(service, tmp_path) == [str(tmp_path / "a.ml")]
+
+
+def test_extra_dependencies_find_a_file_opened_through_a_link(tmp_path: Path):
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "a.ml").write_text("let a_value = 1;;\n")
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    # The workspace is the link, the editor opens the file by its real path.
+    service = chain_service(link)
+    service.index(str(real / "b.ml"), True)
+    doc = service.get_document(str(real / "b.ml"))
+    [target] = service.definition(doc, Position(0, 9))
+    assert os.path.realpath(target.path) == str(real / "a.ml")
+
+
+def test_a_relative_workspace_still_finds_extra_dependencies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    (tmp_path / "ws").mkdir()
+    (tmp_path / "ws" / "a.ml").write_text("let a_value = 1;;\n")
+    service = chain_service(tmp_path / "ws")
+    monkeypatch.chdir(tmp_path)
+    service._settings.workspace = "ws"  # pyright: ignore[reportPrivateUsage]
+    service.index(str(tmp_path / "ws" / "b.ml"), True)
+    assert b_goes_to(service, tmp_path / "ws") == [str(tmp_path / "ws" / "a.ml")]
+
+
+def test_a_bad_extra_dependencies_file_stops_the_workspace_index_before_any_file(tmp_path: Path):
+    # As a bad root path does: the settings are wrong, so nothing is indexed.
+    service = chain_service(tmp_path)
+    (tmp_path / "deps.json").write_text("[]")
+    with pytest.raises(ValueError, match="not a JSON object"):
+        service.index_workspace()
+    assert service.database.get_file_index(str(tmp_path / "b.ml")) is None

@@ -162,7 +162,8 @@ def _dependency_path(path: object, where: str, base: str, hol_path: str) -> str:
 
 
 def read_extra_dependencies(settings: Settings) -> dict[str, list[str]]:
-    """The loads of the extra dependencies file, by loading file: real paths.
+    """The loads of the extra dependencies file, by loading file: absolute,
+    normalized paths.
 
     The file is a JSON object from a file to the files it loads before its
     first statement, in order, as if it began with `needs` of each:
@@ -173,7 +174,9 @@ def read_extra_dependencies(settings: Settings) -> dict[str, list[str]]:
     read or is not such an object."""
     if not settings.extra_dependencies:
         return {}
-    source = os.path.join(settings.workspace, settings.extra_dependencies)
+    # Absolute, so the names match the absolute paths files are indexed under.
+    workspace = os.path.abspath(settings.workspace)
+    source = os.path.join(workspace, settings.extra_dependencies)
     try:
         with open(source, encoding="utf-8") as f:
             data = json.load(f)
@@ -186,9 +189,9 @@ def read_extra_dependencies(settings: Settings) -> dict[str, list[str]]:
         where = f"Extra dependencies {source}, {loader!r}"
         if not isinstance(loads, list):
             raise ValueError(f"{where}: not a list of file names")
-        key = _dependency_path(loader, f"Extra dependencies {source}", settings.workspace, settings.hol_path)
+        key = _dependency_path(loader, f"Extra dependencies {source}", workspace, settings.hol_path)
         result.setdefault(key, []).extend(
-            _dependency_path(path, where, settings.workspace, settings.hol_path) for path in loads)
+            _dependency_path(path, where, workspace, settings.hol_path) for path in loads)
     return result
 
 

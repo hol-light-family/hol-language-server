@@ -91,7 +91,9 @@ class HolLanguageService:
     def index_workspace(self) -> list[Dependency]:
         """Index every .ml and .hl file under the workspace root, except
         hidden directories and node_modules. A directory or file that cannot
-        be read is logged and skipped. Returns the unresolved dependencies."""
+        be read is logged and skipped. Returns the unresolved dependencies.
+        Raises ValueError on a bad extra dependencies file, before reading any."""
+        self.load_extra_dependencies()
         files: list[str] = []
         # Real paths, so a link back up the tree ends the walk.
         visited: set[str] = set()
@@ -463,7 +465,7 @@ class HolLanguageService:
             file = self.database.get_file_index(path)
             if file is not None:
                 missing[path] = [MissingLoad(dep.name, dep.range)
-                                 for dep in file.dependencies if not dep.is_resolved]
+                                 for dep in file.dependencies if not dep.is_resolved and not dep.extra]
         return missing
 
     def document_symbols(self, file_path: str) -> list[SymbolInfo]:
